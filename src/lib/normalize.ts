@@ -49,18 +49,11 @@ export interface NormalizeStats {
   unmatched: number;
 }
 
-/**
- * Turn raw Coingecko trades into the swaps the wallet actually made.
- *
- * Per transaction:
- *  1. Drop duplicate rows (same pool, tokens and amounts); Coingecko occasionally lists a trade twice.
- *  2. Net every token: a Jupiter route SOL -> USDC -> BONK, or one split across two pools,
- *     leaves USDC at zero, so the swap is simply SOL -> BONK. No token is ever "sold before
- *     it was bought" inside one transaction.
- *  3. Value the swap. Normally that's the market value of what was received. If the two sides
- *     differ by more than 3x, one price is bad: use the SOL/USDC/USDT side, else the lower one,
- *     and flag the swap.
- */
+// Raw trades -> the swaps the wallet actually made, one transaction at a time:
+// 1. drop duplicate rows (same pool/tokens/amounts, different id)
+// 2. net each token, so SOL -> USDC -> BONK (or a route split over two pools) becomes SOL -> BONK
+// 3. value it by what was received; if the two sides disagree by >3x, trust the SOL/USDC/USDT
+//    side (or the lower value) and flag it
 export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<string, string>): { swaps: Swap[]; stats: NormalizeStats } {
   const stats: NormalizeStats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0 };
   const byTx = new Map<string, WalletTrade[]>();

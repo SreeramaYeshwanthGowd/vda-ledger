@@ -1,15 +1,10 @@
-/**
- * India VDA (crypto) tax engine. Pure functions, no network: runs in the browser
- * so users can edit unknown cost prices and see the result change instantly.
- *
- * Rules applied (Income-tax Act 1961 s.115BBH, carried into the Income-tax Act 2025):
- *  - Every swap is a transfer of the token given up. Consideration = market value
- *    (in INR) of the token received at that moment.
- *  - Only the cost of acquisition is deductible. Cost is matched FIFO per token.
- *  - A loss is reported as nil and cannot reduce any other gain, even on the same token.
- *  - Tax = 30% of the total positive income, plus 4% health and education cess.
- *    Surcharge for very high incomes is not included.
- */
+// India VDA tax engine (s.115BBH). No network calls, so it can run in the browser and
+// recalculate as soon as someone types a purchase price.
+//
+// - a swap is a transfer of the token given up; consideration = INR value of what came back
+// - only cost of acquisition is deductible, matched FIFO per token
+// - losses are reported as nil and never offset anything
+// - tax = 30% of total income + 4% cess (no surcharge)
 
 export interface SwapLeg {
   mint: string;
@@ -106,11 +101,7 @@ export interface TaxReport {
     cessInr: number;
     totalTaxInr: number;
   };
-  /**
-   * Tokens sold with no purchase in the wallet history, biggest sale value first: those are
-   * the ones worth looking up. `source` says how their cost is filled: "unknown" (₹0),
-   * "estimate" (market price on arrival) or "manual" (typed by the user).
-   */
+  /** Tokens sold without a purchase in the swap history, biggest first, and where their cost came from. */
   unknownCost: { mint: string; symbol: string; amount: number; considerationInr: number; source: "unknown" | "estimate" | "manual" }[];
   /** swaps skipped because no price was available for either side */
   unpriced: Swap[];
@@ -185,14 +176,11 @@ export interface ExternalLot {
   inrPerToken: number;
 }
 
-/**
- * Market evidence for tokens with no purchase in the swap history:
- *  - lots: each incoming transfer, dated and priced on its arrival day
- *  - series: daily INR prices per token, for what's left (e.g. native SOL, which has no
- *    transfer record). For that remainder the cost is the LOWEST price between the wallet's
- *    first activity and the sale: the gain can only be overstated, never understated, and the
- *    date can never fall after the sale.
- */
+// For tokens with no purchase in the swap history.
+// `lots`: transfers in, priced on the day they arrived.
+// `series`: daily INR prices, used for whatever is still unmatched (native SOL has no transfer
+// record). That remainder is costed at the lowest price between first activity and the sale,
+// so the gain can be overstated but not understated, and the date can't be after the sale.
 export interface Estimates {
   lots: ExternalLot[];
   series: Record<string, RateSeries>;
@@ -399,11 +387,8 @@ export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
 /** 2025-06-01 -> 01/06/2025, the date format of the ITR utility. */
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
-/**
- * Schedule VDA exactly as the ITR form lays it out: the seven columns, dates as DD/MM/YYYY,
- * whole rupees, and income of 0 ("nil") for a loss. Rows whose acquisition date is unknown
- * leave that cell blank so it can't be filed by mistake; the CA fills it in.
- */
+// Schedule VDA in the ITR form's layout: seven columns, DD/MM/YYYY, whole rupees, 0 for a loss.
+// An unknown acquisition date is left blank on purpose so nobody files a made-up one.
 export function toEfilingCsv(report: TaxReport): string {
   const head = [
     "Sl. No.",

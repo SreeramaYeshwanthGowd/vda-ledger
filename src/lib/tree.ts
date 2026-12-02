@@ -1,12 +1,6 @@
 import type { TaxReport, VdaRow } from "./tax";
 
-/**
- * The report as a zoomable tree, following the C4 idea of levels:
- *   token  (what you traded)      -> rolls up every sale of that token
- *   sale   (one swap)             -> rolls up the purchase lots it used
- *   lot    (one Schedule VDA line)-> acquisition date and cost from FIFO
- * Each sale links to its Solana transaction, the evidence at the bottom of the stack.
- */
+// Rows for the breakdown table: token -> its sales -> the purchase lots each sale used.
 export interface TreeNode extends Record<string, unknown> {
   id: string;
   level: "token" | "sale" | "lot";

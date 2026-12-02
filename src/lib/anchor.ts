@@ -1,11 +1,6 @@
-/**
- * On-chain anchor: the report's SHA-256 written into a Solana Memo transaction signed by
- * the wallet. It proves, without trusting VDA Ledger, that the wallet's owner produced this
- * exact Schedule VDA file, and that it existed at the block time.
- *
- * Memo format (short, so the fee stays at the 5,000-lamport minimum):
- *   vda-ledger:v1:fy=2026-27:sha256=<64 hex chars>
- */
+// The report's SHA-256 in a Memo tx signed by the wallet: shows the owner produced that exact
+// file, and when. Memo kept short so the fee stays at the minimum:
+//   vda-ledger:v1:fy=2026-27:sha256=<hex>
 
 export const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 

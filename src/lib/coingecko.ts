@@ -2,14 +2,7 @@ import "server-only";
 import type { RateSeries } from "./tax";
 import type { WalletTrade } from "./normalize";
 
-/**
- * Server-side Coingecko API client. The API key never reaches the browser.
- *
- * Endpoints used:
- *  - GET /onchain/networks/solana/wallets/{address}/trades   every DEX swap a wallet made, with USD prices at execution
- *  - GET /onchain/networks/solana/tokens/multi/{addresses}   token symbols
- *  - GET /coins/usd-coin/market_chart/range?vs_currency=inr  USD to INR rate over time
- */
+// Coingecko client. Server only, so the key stays off the client.
 
 const BASE = process.env.COINGECKO_API_BASE ?? "https://pro-api.coingecko.com/api/v3";
 const WINDOW_DAYS = 30; // the wallet trades endpoint allows at most 30 days per request
