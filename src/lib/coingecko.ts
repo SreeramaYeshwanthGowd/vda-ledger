@@ -1,0 +1,126 @@
+import "server-only";
+import type { RateSeries } from "./tax";
+import type { WalletTrade } from "./normalize";
+
+/**
+ * Server-side Coingecko API client. The API key never reaches the browser.
+ *
+ * Endpoints used:
+ *  - GET /onchain/networks/solana/wallets/{address}/trades   every DEX swap a wallet made, with USD prices at execution
+ *  - GET /onchain/networks/solana/tokens/multi/{addresses}   token symbols
+ *  - GET /coins/usd-coin/market_chart/range?vs_currency=inr  USD to INR rate over time
+ */
+
+const BASE = process.env.COINGECKO_API_BASE ?? "https://pro-api.coingecko.com/api/v3";
+const WINDOW_DAYS = 30; // the wallet trades endpoint allows at most 30 days per request
+const DAY_MS = 86_400_000;
+
+export class CoingeckoError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+// Small in-memory cache so repeat views of the same wallet do not spend API calls.
+const cache = new Map<string, { at: number; ttl: number; value: unknown }>();
+
+async function cg<T>(path: string, ttlMs: number): Promise<T> {
+  const key = process.env.COINGECKO_API_KEY;
+  if (!key) throw new CoingeckoError("COINGECKO_API_KEY is not set. Copy .env.example to .env.local and add your key.", 500);
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value as T;
+
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(BASE + path, {
+      headers: { "x-cg-pro-api-key": key, accept: "application/json" },
+      cache: "no-store",
+    });
+    if (res.status === 429 && attempt < 3) {
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      continue;
+    }
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new CoingeckoError(`Coingecko ${res.status} on ${path.split("?")[0]}: ${body.slice(0, 200)}`, res.status);
+    }
+    const value = (await res.json()) as T;
+    if (cache.size > 500) cache.clear();
+    cache.set(path, { at: Date.now(), ttl: ttlMs, value });
+    return value;
+  }
+}
+
+interface Page<T> {
+  data: T[];
+  meta?: { next_cursor: string | null };
+}
+
+const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
+
+const PARALLEL_WINDOWS = 8; // well inside the 500 requests/minute limit
+
+/** All trades for a wallet between two dates: 30-day windows fetched in parallel, cursor pages in order. */
+export async function walletTrades(address: string, from: Date, to: Date): Promise<WalletTrade[]> {
+  const now = Date.now();
+  const windows: [number, number][] = [];
+  for (let s = from.getTime(); s <= to.getTime(); s += WINDOW_DAYS * DAY_MS) {
+    windows.push([s, Math.min(s + WINDOW_DAYS * DAY_MS - 60_000, to.getTime())]);
+  }
+
+  async function fetchWindow([s, e]: [number, number]): Promise<WalletTrade[]> {
+    // Closed windows never change, so they can be cached for a day; the current one for a minute.
+    const ttl = e < now - DAY_MS ? DAY_MS : 60_000;
+    const rows: WalletTrade[] = [];
+    let cursor: string | null = null;
+    do {
+      const q = new URLSearchParams({ from: minute(s), to: minute(e), per_page: "300", include_anomalous: "true" });
+      if (cursor) q.set("cursor", cursor);
+      const page: Page<WalletTrade> = await cg(`/onchain/networks/solana/wallets/${address}/trades?${q}`, ttl);
+      rows.push(...page.data);
+      cursor = page.meta?.next_cursor ?? null;
+    } while (cursor);
+    return rows;
+  }
+
+  const results: WalletTrade[][] = new Array(windows.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < windows.length) {
+      const i = next++;
+      results[i] = await fetchWindow(windows[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_WINDOWS, windows.length) }, worker));
+  return results.flat();
+}
+
+/** Token symbols for Solana mints, 30 per request. */
+export async function tokenSymbols(mints: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const unique = [...new Set(mints)];
+  for (let i = 0; i < unique.length; i += 30) {
+    const batch = unique.slice(i, i + 30);
+    try {
+      const res = await cg<Page<{ attributes: { address: string; symbol: string } }>>(
+        `/onchain/networks/solana/tokens/multi/${batch.join(",")}`,
+        7 * DAY_MS,
+      );
+      for (const t of res.data) out.set(t.attributes.address, t.attributes.symbol);
+    } catch {
+      // Symbols are cosmetic; fall back to shortened addresses.
+    }
+  }
+  return out;
+}
+
+/** USD to INR over a period, using Coingecko's USDC price in rupees. */
+export async function usdInrRates(from: Date, to: Date): Promise<RateSeries> {
+  const q = new URLSearchParams({
+    vs_currency: "inr",
+    from: String(Math.floor(from.getTime() / 1000) - 3 * 86_400),
+    to: String(Math.floor(to.getTime() / 1000)),
+    interval: "daily",
+  });
+  const res = await cg<{ prices: [number, number][] }>(`/coins/usd-coin/market_chart/range?${q}`, 6 * 3600 * 1000);
+  return res.prices.filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
+}
