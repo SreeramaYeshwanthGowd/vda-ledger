@@ -373,6 +373,19 @@ export function computeReport(
   };
 }
 
+/** Which tokens need market estimates (sold with no purchase in the history, biggest first), and the first swap's time. Null if none. */
+export function estimateInputs(swaps: Swap[], rates: RateSeries, fy: string): { mints: string[]; first: string } | null {
+  const mints = computeReport(swaps, rates, fy).unknownCost.map((u) => u.mint).slice(0, 40);
+  if (!mints.length || !swaps.length) return null;
+  return { mints, first: swaps.reduce((m, s) => (s.time < m ? s.time : m), swaps[0].time) };
+}
+
+/** A transfer inside a swap transaction is the swap itself, already counted: keep only real arrivals. */
+export function withoutSwapTransfers<T extends ExternalLot & { txHash: string }>(lots: T[], swaps: Swap[]): T[] {
+  const swapTxs = new Set(swaps.map((s) => s.txHash));
+  return lots.filter((l) => !swapTxs.has(l.txHash));
+}
+
 /** Advance tax instalments for the current year: cumulative share due by each date. */
 export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
   const y = Number(fy.slice(0, 4));

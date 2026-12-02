@@ -1,0 +1,117 @@
+import "server-only";
+import bs58 from "bs58";
+import { coinInrSeries, tokenSymbols, tokenUsdDaily, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
+import { toSwaps, USDC, USDT, WSOL } from "./normalize";
+import { computeReport, estimateInputs, fyBounds, rateAt, withoutSwapTransfers, type Estimates, type RateSeries, type Swap, type TaxReport } from "./tax";
+
+// Data loading shared by the API routes and the Blink. The website runs the same steps from the
+// browser (report first, estimates after) so the user sees the first number sooner.
+
+export const MAX_WALLETS = 3;
+const DAY_MS = 86_400_000;
+
+export function isAddress(a: string): boolean {
+  try {
+    return bs58.decode(a).length === 32; // a Solana address is 32 bytes in base58
+  } catch {
+    return false;
+  }
+}
+
+export interface ReportData {
+  fy: string;
+  wallets: string[];
+  from: string;
+  to: string;
+  swaps: Swap[];
+  rates: RateSeries;
+  warnings: string[];
+  generatedAt: string;
+}
+
+/** Every swap from `historyYears` before the financial year up to its end (or now), plus USD/INR rates. */
+export async function loadReportData(wallets: string[], fy: string, historyYears: number): Promise<ReportData> {
+  const { start, end } = fyBounds(fy);
+  const now = new Date();
+  const to = end < now ? end : now;
+  const from = new Date(start.getTime() - historyYears * 365 * DAY_MS);
+
+  const raw = await Promise.all(wallets.map((w) => walletTrades(w, from, to)));
+  const mints = raw.flat().flatMap((t) => [t.attributes.from_token_address, t.attributes.to_token_address]);
+  const [symbols, rates] = await Promise.all([tokenSymbols(mints), usdInrRates(from, to)]);
+
+  const swaps: Swap[] = [];
+  const stats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0 };
+  wallets.forEach((w, i) => {
+    const r = toSwaps(w, raw[i], symbols);
+    swaps.push(...r.swaps);
+    for (const k of Object.keys(stats) as (keyof typeof stats)[]) stats[k] += r.stats[k];
+  });
+
+  const warnings: string[] = [];
+  if (stats.repriced)
+    warnings.push(`${stats.repriced} swap(s) had prices on the two sides that disagreed by more than 3x; we valued them by the SOL or stablecoin side. They're marked "price checked" in the table.`);
+  if (stats.anomalous) warnings.push(`${stats.anomalous} swap(s) were flagged by Coingecko as having unusual prices. They're marked "unusual price" in the table.`);
+  if (to < end) warnings.push(`The year isn't over yet: this covers swaps up to ${to.toISOString().slice(0, 10)}.`);
+
+  return { fy, wallets, from: from.toISOString(), to: to.toISOString(), swaps, rates, warnings, generatedAt: now.toISOString() };
+}
+
+const LISTED: Record<string, string> = { [WSOL]: "solana", [USDC]: "usd-coin", [USDT]: "tether" };
+
+export interface EstimateData {
+  /** every incoming transfer of the requested tokens, priced in INR on its arrival day */
+  lots: { mint: string; time: string; amount: number; inrPerToken: number; txHash: string }[];
+  /** daily INR prices per token, for the safe fallback in tax.ts */
+  series: Record<string, RateSeries>;
+  /** earliest of the first swap and the first incoming transfer */
+  firstActivity: string;
+}
+
+/** Market evidence for tokens sold without a known purchase. See Estimates in tax.ts. */
+export async function loadEstimates(wallets: string[], mints: string[], from: Date, to: Date, first: Date): Promise<EstimateData> {
+  const [transfers, usdInr] = await Promise.all([
+    Promise.all(wallets.map((w) => walletTransfersIn(w, from, to))).then((all) => all.flat()),
+    usdInrRates(from, to),
+  ]);
+
+  // One daily INR series per token: listed coins directly, onchain tokens from USD candles.
+  const series: Record<string, RateSeries> = {};
+  await Promise.all(
+    mints.map(async (mint) => {
+      const coinId = LISTED[mint];
+      const s = coinId
+        ? await coinInrSeries(coinId, from, to)
+        : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
+      if (s.length) series[mint] = s;
+    }),
+  );
+
+  const wanted = new Set(mints);
+  const own = new Set(wallets);
+  const lots: EstimateData["lots"] = [];
+  let firstMs = first.getTime();
+  for (const t of transfers) {
+    const a = t.attributes;
+    const ms = Date.parse(a.block_timestamp);
+    firstMs = Math.min(firstMs, ms);
+    const amount = Number(a.amount ?? 0);
+    const s = series[a.token_address];
+    if (!wanted.has(a.token_address) || !(amount > 0) || !s) continue;
+    // Moving tokens between your own wallets isn't a purchase: their cost is already in the history.
+    if (a.from_address && own.has(a.from_address)) continue;
+    lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
+  }
+
+  return { lots, series, firstActivity: new Date(firstMs).toISOString() };
+}
+
+/** The whole report in one go, estimates included: what the website shows by default. */
+export async function buildReport(wallets: string[], fy: string, historyYears = 1): Promise<{ data: ReportData; report: TaxReport; estimated: boolean }> {
+  const data = await loadReportData(wallets, fy, historyYears);
+  const input = estimateInputs(data.swaps, data.rates, data.fy);
+  if (!input) return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false };
+  const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first));
+  const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, firstActivity: est.firstActivity };
+  return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true };
+}

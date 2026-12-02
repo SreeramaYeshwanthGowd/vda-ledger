@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import bs58 from "bs58";
 import { Grid } from "@astryxdesign/core/Grid";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -15,7 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
-import { computeReport, fyOf, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { computeReport, estimateInputs, fyOf, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -117,7 +117,24 @@ export default function ReportApp() {
     }
   }
 
-  async function run(override?: string[]) {
+  // A link like /?wallet=<address>&fy=2026-27 (the blink's "open the full report") runs the report straight away.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const wallet = p.get("wallet")?.trim();
+    if (!wallet) return;
+    const linkFy = /^\d{4}-\d{2}$/.test(p.get("fy") ?? "") ? p.get("fy")! : undefined;
+    // Deferred so a dev-mode double mount cancels the first one instead of fetching twice.
+    const id = setTimeout(() => {
+      setAddresses([wallet]);
+      if (linkFy) setFy(linkFy);
+      void run([wallet], linkFy);
+    }, 0);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function run(override?: string[], fyOverride?: string) {
+    const fy = fyOverride || pickedFy || currentFy || fyOf(new Date());
     const wallets = (override ?? addresses).map((a) => a.trim()).filter(Boolean);
     if (!wallets.length) return setError("Connect a wallet or paste a Solana address.");
     setLoading(true);
@@ -142,19 +159,15 @@ export default function ReportApp() {
 
   /** Ask for market evidence on every token sold with no purchase in the history (see Estimates in tax.ts). */
   async function fetchEstimates(d: ApiData) {
-    const strict = computeReport(d.swaps, d.rates, d.fy);
-    const mints = strict.unknownCost.map((u) => u.mint).slice(0, 40); // biggest first
-    if (!mints.length || !d.swaps.length) return;
+    const input = estimateInputs(d.swaps, d.rates, d.fy);
+    if (!input) return;
     setEstimating(true);
     try {
-      const first = d.swaps.reduce((m, s) => (s.time < m ? s.time : m), d.swaps[0].time);
-      const q = new URLSearchParams({ wallets: d.wallets.join(","), mints: mints.join(","), from: d.from, to: d.to, first });
+      const q = new URLSearchParams({ wallets: d.wallets.join(","), mints: input.mints.join(","), from: d.from, to: d.to, first: input.first });
       const res = await fetch(`/api/estimate?${q}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
-      // A transfer inside a swap transaction is the swap itself, already counted: keep only real arrivals.
-      const swapTxs = new Set(d.swaps.map((s) => s.txHash));
-      const lots = (body.lots as (Estimates["lots"][number] & { txHash: string })[]).filter((l) => !swapTxs.has(l.txHash));
+      const lots = withoutSwapTransfers(body.lots as (Estimates["lots"][number] & { txHash: string })[], d.swaps);
       setEstimates({ lots, series: body.series, firstActivity: body.firstActivity });
     } catch (e) {
       setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Unknown tokens count as free.`);
