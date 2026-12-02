@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { advanceTaxSchedule, computeReport, fyBounds, fyOf, istDate, rateAt, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
+
+const USDC = { mint: "USDC", symbol: "USDC" };
+const BONK = { mint: "BONK", symbol: "BONK" };
+const JUP = { mint: "JUP", symbol: "JUP" };
+
+let n = 0;
+function swap(time: string, sold: [typeof USDC, number, number], bought: [typeof USDC, number, number]): Swap {
+  n++;
+  return {
+    id: `s${n}`,
+    txHash: `tx${n}`,
+    time,
+    wallet: "W",
+    sold: { ...sold[0], amount: sold[1], usdPrice: sold[2] },
+    bought: { ...bought[0], amount: bought[1], usdPrice: bought[2] },
+  };
+}
+
+// Flat 1 USD = 80 INR unless a test needs FX moves.
+const flat: RateSeries = [[Date.parse("2020-01-01"), 80]];
+
+describe("financial year helpers", () => {
+  it("uses Indian time for the year boundary", () => {
+    const { start, end } = fyBounds("2025-26");
+    expect(start.toISOString()).toBe("2025-03-31T18:30:00.000Z");
+    expect(end.toISOString()).toBe("2026-03-31T18:29:59.999Z");
+    expect(fyOf(new Date("2025-03-31T19:00:00Z"))).toBe("2025-26"); // 00:30 IST on 1 Apr
+    expect(fyOf(new Date("2025-03-31T18:00:00Z"))).toBe("2024-25"); // 23:30 IST on 31 Mar
+    expect(istDate("2025-03-31T19:00:00Z")).toBe("2025-04-01");
+  });
+
+  it("looks up the latest rate at or before a time", () => {
+    const s: RateSeries = [[100, 80], [200, 82], [300, 85]];
+    expect(rateAt(s, 50)).toBe(80);
+    expect(rateAt(s, 200)).toBe(82);
+    expect(rateAt(s, 299)).toBe(82);
+    expect(rateAt(s, 1000)).toBe(85);
+  });
+});
+
+describe("computeReport", () => {
+  it("taxes a gain at 30% plus 4% cess, with cost from an earlier buy", () => {
+    const swaps = [
+      swap("2025-01-10T10:00:00Z", [USDC, 100, 1], [BONK, 1_000_000, 0.0001]), // buy BONK for $100 (previous year)
+      swap("2025-06-10T10:00:00Z", [BONK, 1_000_000, 0.0003], [USDC, 300, 1]), // sell for $300
+    ];
+    const r = computeReport(swaps, flat, "2025-26");
+    const bonkRow = r.rows.find((x) => x.mint === "BONK")!;
+    expect(bonkRow.costInr).toBe(8000);
+    expect(bonkRow.considerationInr).toBe(24000);
+    expect(bonkRow.incomeInr).toBe(16000);
+    expect(bonkRow.acquiredOn).toBe("2025-01-10");
+    expect(r.totals.incomeInr).toBe(16000);
+    expect(r.totals.taxInr).toBe(4800);
+    expect(r.totals.cessInr).toBe(192);
+    expect(r.totals.totalTaxInr).toBe(4992);
+    expect(r.swapsInYear).toBe(1);
+  });
+
+  it("does not let a loss reduce a gain", () => {
+    const swaps = [
+      swap("2025-05-01T00:00:00Z", [USDC, 100, 1], [BONK, 1000, 0.1]),
+      swap("2025-05-01T00:00:01Z", [USDC, 100, 1], [JUP, 100, 1]),
+      swap("2025-06-01T00:00:00Z", [BONK, 1000, 0.2], [USDC, 200, 1]), // +$100
+      swap("2025-06-02T00:00:00Z", [JUP, 100, 0.5], [USDC, 50, 1]), // -$50
+    ];
+    // USDC bought earlier at ₹80, so spending it is neither gain nor loss.
+    const r = computeReport(swaps, flat, "2025-26", [{ mint: "USDC", inrPerToken: 80 }]);
+    expect(r.totals.incomeInr).toBe(8000);
+    expect(r.totals.ignoredLossInr).toBe(-4000);
+    expect(r.rows.find((x) => x.mint === "JUP")!.incomeInr).toBe(0);
+  });
+
+  it("matches cost first-in first-out and splits a sale across lots", () => {
+    const swaps = [
+      swap("2025-04-05T00:00:00Z", [USDC, 10, 1], [JUP, 10, 1]), // 10 JUP @ $1
+      swap("2025-04-06T00:00:00Z", [USDC, 20, 1], [JUP, 10, 2]), // 10 JUP @ $2
+      swap("2025-07-01T00:00:00Z", [JUP, 15, 3], [USDC, 45, 1]), // sell 15 @ $3
+    ];
+    const r = computeReport(swaps, flat, "2025-26");
+    const jup = r.rows.filter((x) => x.mint === "JUP");
+    expect(jup).toHaveLength(2);
+    expect(jup[0]).toMatchObject({ amount: 10, acquiredOn: "2025-04-05", costInr: 800, considerationInr: 2400 });
+    expect(jup[1]).toMatchObject({ amount: 5, acquiredOn: "2025-04-06", costInr: 800, considerationInr: 1200 });
+  });
+
+  it("flags tokens sold without a known cost, and uses a cost the user enters", () => {
+    const swaps = [swap("2025-08-01T00:00:00Z", [BONK, 1000, 0.1], [USDC, 100, 1])];
+    const r = computeReport(swaps, flat, "2025-26");
+    expect(r.rows[0]).toMatchObject({ costSource: "unknown", costInr: 0, incomeInr: 8000, acquiredOn: null });
+    expect(r.unknownCost).toEqual([{ mint: "BONK", symbol: "BONK", amount: 1000, considerationInr: 8000 }]);
+
+    const fixed = computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 5, acquiredOn: "2024-11-01" }]);
+    expect(fixed.rows[0]).toMatchObject({ costSource: "manual", costInr: 5000, incomeInr: 3000, acquiredOn: "2024-11-01" });
+    expect(fixed.unknownCost).toEqual([]);
+  });
+
+  it("taxes a stablecoin gain caused by the rupee falling", () => {
+    const fx: RateSeries = [
+      [Date.parse("2025-04-01"), 83],
+      [Date.parse("2025-10-01"), 88],
+    ];
+    const swaps = [
+      swap("2025-04-10T00:00:00Z", [JUP, 100, 1], [USDC, 100, 1]), // JUP cost unknown, USDC lot @ ₹83
+      swap("2025-10-10T00:00:00Z", [USDC, 100, 1], [BONK, 1000, 0.1]), // USDC disposed @ ₹88
+    ];
+    const r = computeReport(swaps, fx, "2025-26");
+    const usdc = r.rows.find((x) => x.mint === "USDC")!;
+    expect(usdc.costInr).toBe(8300);
+    expect(usdc.considerationInr).toBe(8800);
+    expect(usdc.incomeInr).toBe(500);
+  });
+
+  it("uses the value given up when the received token has no price, and skips swaps with no price", () => {
+    const swaps = [
+      swap("2025-05-01T00:00:00Z", [USDC, 50, 1], [BONK, 1000, 0]),
+      swap("2025-05-02T00:00:00Z", [JUP, 1, 0], [BONK, 1, 0]),
+    ];
+    const r = computeReport(swaps, flat, "2025-26");
+    expect(r.rows.find((x) => x.mint === "USDC")!.considerationInr).toBe(4000);
+    expect(r.unpriced).toHaveLength(1);
+  });
+
+  it("ignores swaps after the year ends and does not report earlier years", () => {
+    const swaps = [
+      swap("2024-12-01T00:00:00Z", [USDC, 10, 1], [JUP, 10, 1]),
+      swap("2026-05-01T00:00:00Z", [JUP, 10, 5], [USDC, 50, 1]),
+    ];
+    const r = computeReport(swaps, flat, "2025-26");
+    expect(r.rows).toHaveLength(0);
+    expect(r.totals.totalTaxInr).toBe(0);
+  });
+});
+
+describe("outputs", () => {
+  it("writes Schedule VDA CSV rows and advance-tax instalments", () => {
+    const swaps = [swap("2025-08-01T00:00:00Z", [BONK, 1000, 0.1], [USDC, 100, 1])];
+    const csv = toScheduleVdaCsv(computeReport(swaps, flat, "2025-26"));
+    const lines = csv.split("\n");
+    expect(lines[0]).toContain("Date of acquisition");
+    expect(lines[1].startsWith("1,Unknown,2025-08-01,Capital Gain,0.00,8000.00,8000.00,BONK")).toBe(true);
+
+    const sched = advanceTaxSchedule("2026-27", 10000);
+    expect(sched.map((s) => s.due)).toEqual(["2026-06-15", "2026-09-15", "2026-12-15", "2027-03-15"]);
+    expect(sched[2].cumulativeInr).toBe(7500);
+  });
+});

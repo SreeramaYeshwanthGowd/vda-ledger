@@ -1,0 +1,353 @@
+/**
+ * India VDA (crypto) tax engine. Pure functions, no network: runs in the browser
+ * so users can edit unknown cost prices and see the result change instantly.
+ *
+ * Rules applied (Income-tax Act 1961 s.115BBH, carried into the Income-tax Act 2025):
+ *  - Every swap is a transfer of the token given up. Consideration = market value
+ *    (in INR) of the token received at that moment.
+ *  - Only the cost of acquisition is deductible. Cost is matched FIFO per token.
+ *  - A loss is reported as nil and cannot reduce any other gain, even on the same token.
+ *  - Tax = 30% of the total positive income, plus 4% health and education cess.
+ *    Surcharge for very high incomes is not included.
+ */
+
+export interface SwapLeg {
+  mint: string;
+  symbol: string;
+  amount: number;
+  /** USD price per token at execution, from Coingecko. 0 or NaN if unknown. */
+  usdPrice: number;
+}
+
+/** anomalous: Coingecko flagged an unusual price. repriced: the two sides disagreed and we used the reliable one. */
+export type SwapFlag = "anomalous" | "repriced";
+
+export interface Swap {
+  id: string;
+  txHash: string;
+  /** ISO timestamp (UTC) */
+  time: string;
+  wallet: string;
+  dex?: string;
+  sold: SwapLeg;
+  bought: SwapLeg;
+  /** Market value of the swap in USD, when the data layer has already decided it. */
+  valueUsd?: number;
+  flags?: SwapFlag[];
+}
+
+/** USD to INR rate series: [unix ms, rate], sorted by time. */
+export type RateSeries = [number, number][];
+
+/** Cost the user knows for tokens bought outside the fetched history (e.g. on an exchange). */
+export interface ManualCost {
+  mint: string;
+  /** INR paid per token */
+  inrPerToken: number;
+  /** ISO date the tokens were acquired, if known */
+  acquiredOn?: string;
+}
+
+export interface VdaRow {
+  swapId: string;
+  txHash: string;
+  wallet: string;
+  mint: string;
+  symbol: string;
+  amount: number;
+  /** ISO date of acquisition, or null if the cost is unknown */
+  acquiredOn: string | null;
+  transferredOn: string;
+  costInr: number;
+  considerationInr: number;
+  /** consideration - cost, may be negative */
+  gainInr: number;
+  /** what goes in Schedule VDA: max(0, gain) */
+  incomeInr: number;
+  costSource: "fifo" | "manual" | "unknown";
+  flags?: SwapFlag[];
+}
+
+export interface TokenSummary {
+  mint: string;
+  symbol: string;
+  disposals: number;
+  considerationInr: number;
+  costInr: number;
+  incomeInr: number;
+  lossInr: number;
+  unknownCostAmount: number;
+}
+
+export interface TaxReport {
+  fy: string;
+  fyStart: string;
+  fyEnd: string;
+  rows: VdaRow[];
+  tokens: TokenSummary[];
+  swapsInYear: number;
+  totals: {
+    considerationInr: number;
+    costInr: number;
+    incomeInr: number;
+    /** part of incomeInr from sales whose purchase cost is unknown (counted at ₹0) */
+    incomeFromUnknownCostInr: number;
+    /** losses that Indian law does not let you use */
+    ignoredLossInr: number;
+    taxInr: number;
+    cessInr: number;
+    totalTaxInr: number;
+  };
+  /**
+   * Tokens sold with no known purchase cost (counted at ₹0 cost unless the user adds one),
+   * biggest sale value first: those are the ones worth looking up.
+   */
+  unknownCost: { mint: string; symbol: string; amount: number; considerationInr: number }[];
+  /** swaps skipped because no price was available for either side */
+  unpriced: Swap[];
+}
+
+export const TAX_RATE = 0.3;
+export const CESS_RATE = 0.04;
+const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+const EPS = 1e-12;
+
+/** "2025-26" -> IST bounds as UTC ISO strings. FY runs 1 Apr to 31 Mar, Indian time. */
+export function fyBounds(fy: string): { start: Date; end: Date } {
+  const m = /^(\d{4})-(\d{2})$/.exec(fy);
+  if (!m) throw new Error(`Bad financial year: ${fy}`);
+  const y = Number(m[1]);
+  const start = new Date(Date.UTC(y, 3, 1) - IST_OFFSET_MS);
+  const end = new Date(Date.UTC(y + 1, 3, 1) - IST_OFFSET_MS - 1);
+  return { start, end };
+}
+
+/** Financial year label for a date, e.g. 2026-12-02 -> "2026-27". */
+export function fyOf(d: Date): string {
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  const y = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+}
+
+/** Calendar date in India for a timestamp: YYYY-MM-DD. */
+export function istDate(iso: string): string {
+  return new Date(new Date(iso).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Latest rate at or before t; falls back to the first point if t is earlier than the series. */
+export function rateAt(series: RateSeries, t: number): number {
+  if (!series.length) throw new Error("No USD/INR rates available");
+  let lo = 0;
+  let hi = series.length - 1;
+  if (t <= series[0][0]) return series[0][1];
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (series[mid][0] <= t) lo = mid;
+    else hi = mid - 1;
+  }
+  return series[lo][1];
+}
+
+function legUsd(leg: SwapLeg): number {
+  const v = leg.amount * leg.usdPrice;
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** Market value in USD of a swap: as decided upstream, else the value received, else the value given up. */
+export function swapUsdValue(s: Swap): number {
+  if (s.valueUsd !== undefined && Number.isFinite(s.valueUsd) && s.valueUsd > 0) return s.valueUsd;
+  return legUsd(s.bought) || legUsd(s.sold);
+}
+
+interface Lot {
+  amount: number;
+  inrPerToken: number;
+  acquiredOn: string;
+}
+
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+export function computeReport(
+  swaps: Swap[],
+  rates: RateSeries,
+  fy: string,
+  manualCosts: ManualCost[] = [],
+): TaxReport {
+  const { start, end } = fyBounds(fy);
+  const manual = new Map(manualCosts.map((m) => [m.mint, m]));
+  const lots = new Map<string, Lot[]>();
+  const rows: VdaRow[] = [];
+  const unpriced: Swap[] = [];
+  const unknown = new Map<string, { mint: string; symbol: string; amount: number; considerationInr: number }>();
+  const ordered = [...swaps].sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+  let swapsInYear = 0;
+
+  for (const s of ordered) {
+    const t = new Date(s.time);
+    if (t > end) break;
+    const inYear = t >= start;
+    const usd = swapUsdValue(s);
+    if (!usd) {
+      if (inYear) unpriced.push(s);
+      continue;
+    }
+    const valueInr = usd * rateAt(rates, t.getTime());
+    if (inYear) swapsInYear++;
+    const when = istDate(s.time);
+
+    // 1. Dispose of the sold token, matching cost FIFO.
+    let remaining = s.sold.amount;
+    const queue = lots.get(s.sold.mint) ?? [];
+    const pieces: { amount: number; cost: number; acquiredOn: string | null; source: VdaRow["costSource"] }[] = [];
+    while (remaining > EPS && queue.length) {
+      const lot = queue[0];
+      const take = Math.min(lot.amount, remaining);
+      pieces.push({ amount: take, cost: take * lot.inrPerToken, acquiredOn: lot.acquiredOn, source: "fifo" });
+      lot.amount -= take;
+      remaining -= take;
+      if (lot.amount <= EPS * Math.max(1, take)) queue.shift();
+    }
+    if (remaining > EPS * Math.max(1, s.sold.amount)) {
+      const m = manual.get(s.sold.mint);
+      if (m) {
+        pieces.push({ amount: remaining, cost: remaining * m.inrPerToken, acquiredOn: m.acquiredOn ?? null, source: "manual" });
+      } else {
+        pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
+        if (inYear) {
+          const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0 };
+          u.amount += remaining;
+          u.considerationInr += valueInr * (remaining / s.sold.amount);
+          unknown.set(s.sold.mint, u);
+        }
+      }
+    }
+    lots.set(s.sold.mint, queue);
+
+    if (inYear) {
+      for (const p of pieces) {
+        const consideration = valueInr * (p.amount / s.sold.amount);
+        const gain = consideration - p.cost;
+        rows.push({
+          swapId: s.id,
+          txHash: s.txHash,
+          wallet: s.wallet,
+          mint: s.sold.mint,
+          symbol: s.sold.symbol,
+          amount: p.amount,
+          acquiredOn: p.acquiredOn,
+          transferredOn: when,
+          costInr: round2(p.cost),
+          considerationInr: round2(consideration),
+          gainInr: round2(gain),
+          incomeInr: round2(Math.max(0, gain)),
+          costSource: p.source,
+          flags: s.flags,
+        });
+      }
+    }
+
+    // 2. Acquire the bought token at its market value.
+    if (s.bought.amount > EPS) {
+      const q = lots.get(s.bought.mint) ?? [];
+      q.push({ amount: s.bought.amount, inrPerToken: valueInr / s.bought.amount, acquiredOn: when });
+      lots.set(s.bought.mint, q);
+    }
+  }
+
+  const byToken = new Map<string, TokenSummary>();
+  for (const r of rows) {
+    const t =
+      byToken.get(r.mint) ??
+      { mint: r.mint, symbol: r.symbol, disposals: 0, considerationInr: 0, costInr: 0, incomeInr: 0, lossInr: 0, unknownCostAmount: 0 };
+    t.disposals++;
+    t.considerationInr += r.considerationInr;
+    t.costInr += r.costInr;
+    t.incomeInr += r.incomeInr;
+    t.lossInr += Math.min(0, r.gainInr);
+    if (r.costSource === "unknown") t.unknownCostAmount += r.amount;
+    byToken.set(r.mint, t);
+  }
+  const tokens = [...byToken.values()]
+    .map((t) => ({ ...t, considerationInr: round2(t.considerationInr), costInr: round2(t.costInr), incomeInr: round2(t.incomeInr), lossInr: round2(t.lossInr) }))
+    .sort((a, b) => b.incomeInr - a.incomeInr);
+
+  const sum = (f: (r: VdaRow) => number) => round2(rows.reduce((a, r) => a + f(r), 0));
+  const incomeInr = sum((r) => r.incomeInr);
+  const taxInr = round2(incomeInr * TAX_RATE);
+  const cessInr = round2(taxInr * CESS_RATE);
+
+  return {
+    fy,
+    fyStart: start.toISOString(),
+    fyEnd: end.toISOString(),
+    rows,
+    tokens,
+    swapsInYear,
+    totals: {
+      considerationInr: sum((r) => r.considerationInr),
+      costInr: sum((r) => r.costInr),
+      incomeInr,
+      incomeFromUnknownCostInr: sum((r) => (r.costSource === "unknown" ? r.incomeInr : 0)),
+      ignoredLossInr: sum((r) => Math.min(0, r.gainInr)),
+      taxInr,
+      cessInr,
+      totalTaxInr: round2(taxInr + cessInr),
+    },
+    unknownCost: [...unknown.values()]
+      .map((u) => ({ ...u, considerationInr: round2(u.considerationInr) }))
+      .sort((a, b) => b.considerationInr - a.considerationInr),
+    unpriced,
+  };
+}
+
+/** Advance tax instalments for the current year: cumulative share due by each date. */
+export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
+  const y = Number(fy.slice(0, 4));
+  return [
+    { due: `${y}-06-15`, share: 0.15 },
+    { due: `${y}-09-15`, share: 0.45 },
+    { due: `${y}-12-15`, share: 0.75 },
+    { due: `${y + 1}-03-15`, share: 1 },
+  ].map((i) => ({ ...i, cumulativeInr: round2(totalTaxInr * i.share) }));
+}
+
+/** Schedule VDA rows as CSV, one line per disposal (split by purchase lot). */
+export function toScheduleVdaCsv(report: TaxReport): string {
+  const head = [
+    "Sl No",
+    "Date of acquisition",
+    "Date of transfer",
+    "Head under which income to be taxed",
+    "Cost of acquisition (INR)",
+    "Consideration received (INR)",
+    "Income from transfer of VDA (INR)",
+    "Token",
+    "Token address",
+    "Amount",
+    "Cost basis",
+    "Transaction",
+  ];
+  const esc = (v: string | number) => {
+    const s = String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = report.rows.map((r, i) =>
+    [
+      i + 1,
+      r.acquiredOn ?? "Unknown",
+      r.transferredOn,
+      "Capital Gain",
+      r.costInr.toFixed(2),
+      r.considerationInr.toFixed(2),
+      r.incomeInr.toFixed(2),
+      r.symbol,
+      r.mint,
+      r.amount,
+      r.costSource === "fifo" ? "FIFO from wallet history" : r.costSource === "manual" ? "Entered by user" : "Unknown (counted as 0)",
+      `https://solscan.io/tx/${r.txHash}`,
+    ]
+      .map(esc)
+      .join(","),
+  );
+  return [head.join(","), ...lines].join("\n");
+}
