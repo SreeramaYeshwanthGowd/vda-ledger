@@ -34,10 +34,10 @@ export interface Action {
 }
 
 /**
- * Signs a result card's numbers, so nobody can hand-edit the URL into "VDA Ledger says I owe ₹0".
+ * Signs a result's numbers, so nobody can hand-edit a card or share URL into "VDA Ledger says I owe ₹0".
  * The key is derived from a server secret that already exists, so there's nothing extra to configure.
  */
-async function cardSig(query: string): Promise<string> {
+async function sign(query: string): Promise<string> {
   const secret = process.env.CARD_SECRET ?? process.env.COINGECKO_API_KEY ?? "dev";
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(`vda-ledger-card:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -45,20 +45,43 @@ async function cardSig(query: string): Promise<string> {
   return [...mac.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const cardQuery = (r: { fy: string; taxInr: number; gainsInr: number; swaps: number }) =>
-  new URLSearchParams({ fy: r.fy, tax: String(Math.round(r.taxInr)), gains: String(Math.round(r.gainsInr)), swaps: String(r.swaps) }).toString();
-
-/** The card image: the question with no result, or a signed result. */
-export async function cardUrl(origin: string, r?: { fy: string; taxInr: number; gainsInr: number; swaps: number }): Promise<string> {
-  if (!r) return `${origin}/api/actions/tax/card`;
-  const q = cardQuery(r);
-  return `${origin}/api/actions/tax/card?${q}&sig=${await cardSig(q)}`;
+/** One wallet's result for a year, as shown on cards. `wallet` is set when the owner chose to share it. */
+export interface CardResult {
+  fy: string;
+  taxInr: number;
+  gainsInr: number;
+  swaps: number;
+  wallet?: string;
 }
 
-/** True if the card's numbers were produced by this server. */
+const SIGNED_KEYS = ["fy", "tax", "gains", "swaps", "w"] as const;
+
+function resultQuery(r: CardResult): string {
+  const q = new URLSearchParams({ fy: r.fy, tax: String(Math.round(r.taxInr)), gains: String(Math.round(r.gainsInr)), swaps: String(r.swaps) });
+  if (r.wallet) q.set("w", r.wallet);
+  return q.toString();
+}
+
+/** `fy=…&tax=…&gains=…&swaps=…[&w=…]&sig=…` for a result. */
+export async function signedQuery(r: CardResult): Promise<string> {
+  const q = resultQuery(r);
+  return `${q}&sig=${await sign(q)}`;
+}
+
+/** The card image: the question with no result, or a signed result. */
+export async function cardUrl(origin: string, r?: CardResult): Promise<string> {
+  if (!r) return `${origin}/api/actions/tax/card`;
+  return `${origin}/api/actions/tax/card?${await signedQuery(r)}`;
+}
+
+/** True if these numbers (and wallet, if any) were produced by this server. */
 export async function cardIsSigned(params: URLSearchParams): Promise<boolean> {
-  const [fy, tax, gains, swaps, sig] = ["fy", "tax", "gains", "swaps", "sig"].map((k) => params.get(k) ?? "");
+  const sig = params.get("sig");
   if (!sig) return false;
-  const q = new URLSearchParams({ fy, tax, gains, swaps }).toString();
-  return sig === (await cardSig(q));
+  const q = new URLSearchParams();
+  for (const k of SIGNED_KEYS) {
+    const v = params.get(k);
+    if (v !== null) q.set(k, v);
+  }
+  return sig === (await sign(q.toString()));
 }

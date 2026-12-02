@@ -102,6 +102,68 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 
 const TOKENS_SHOWN = 25;
 
+/**
+ * Share the answer as a link that X, WhatsApp and Telegram show as a card. The server works the
+ * number out again and signs it, so a shared card can't be edited into a different figure.
+ */
+function ShareRow({ wallet, fy, typedPrices }: { wallet: string; fy: string; typedPrices: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  async function prepare(): Promise<{ url: string; text: string }> {
+    const res = await fetch(`/api/share?${new URLSearchParams({ wallet, fy })}`);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? "Couldn't prepare the card.");
+    return body;
+  }
+
+  async function onX() {
+    // Open the window now, while the click still counts, then point it at X once the link is ready.
+    const win = window.open("", "_blank");
+    setBusy(true);
+    setError("");
+    try {
+      const { url, text } = await prepare();
+      const intent = `https://x.com/intent/post?${new URLSearchParams({ text, url })}`;
+      if (win) win.location.href = intent;
+      else window.location.assign(intent);
+    } catch (e) {
+      win?.close();
+      setError(e instanceof Error ? e.message : "Couldn't prepare the card.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCopy() {
+    setBusy(true);
+    setError("");
+    try {
+      const { url } = await prepare();
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't copy the link.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <VStack gap={2} className="print:hidden">
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Button variant="secondary" size="sm" label="Share on X" isLoading={busy} onClick={() => void onX()} />
+        <Button variant="ghost" size="sm" label={copied ? "Link copied" : "Copy share link"} isDisabled={busy} onClick={() => void onCopy()} />
+        <Text type="supporting" color="secondary">
+          Shows your tax as a card, with your wallet address.{typedPrices ? " It uses market estimates, not the prices you typed." : ""}
+        </Text>
+      </HStack>
+      {error && <Banner status="error" title={error} collapsible={false} />}
+    </VStack>
+  );
+}
+
 export default function Results({
   report,
   wallets,
@@ -203,6 +265,7 @@ export default function Results({
               <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
             </Grid>
             <Attribution />
+            {wallets.length === 1 && !estimating && <ShareRow wallet={wallets[0]} fy={report.fy} typedPrices={Object.keys(costs).length > 0} />}
           </VStack>
         </Card>
 
