@@ -1,0 +1,421 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { Button } from "@astryxdesign/core/Button";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Link } from "@astryxdesign/core/Link";
+import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
+import { advanceTaxSchedule, fyOf, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
+import { buildTree, type TreeNode } from "@/lib/tree";
+import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
+import type { Proof } from "@/lib/proof";
+
+interface Props {
+  report: TaxReport;
+  wallets: string[];
+  warnings: string[];
+  coveredTo: string;
+  costs: Record<string, number>;
+  onCost: (mint: string, value: number) => void;
+  canSign: boolean;
+  signerName?: string;
+  onSign: () => void;
+  proof: Proof | null;
+}
+
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const Attribution = () => (
+  <Text type="supporting" color="secondary">
+    Data by{" "}
+    <Link href="https://www.coingecko.com/en/api" isExternalLink>
+      Coingecko API
+    </Link>
+  </Text>
+);
+
+/** One level of the zoom: a numbered heading that says what this level shows. */
+function Level({ n, title, hint, children }: { n: number; title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <VStack gap={4}>
+      <VStack gap={1}>
+        <HStack gap={2} vAlign="center">
+          <Badge variant="neutral" label={`Level ${n}`} />
+          <Heading level={2}>{title}</Heading>
+        </HStack>
+        <Text color="secondary">{hint}</Text>
+      </VStack>
+      {children}
+    </VStack>
+  );
+}
+
+function Tile({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "accent" | "warning" }) {
+  return (
+    <Card variant={tone === "accent" ? "orange" : tone === "warning" ? "yellow" : "muted"} padding={4}>
+      <VStack gap={1}>
+        <Text type="supporting" color="secondary">
+          {label}
+        </Text>
+        <Text size="2xl" weight="semibold" hasTabularNumbers>
+          {value}
+        </Text>
+        {note && (
+          <Text type="supporting" color="secondary">
+            {note}
+          </Text>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+const TOKENS_SHOWN = 25;
+
+export default function Results({ report, wallets, warnings, coveredTo, costs, onCost, canSign, signerName, onSign, proof }: Props) {
+  const t = report.totals;
+  const isCurrentYear = fyOf(new Date()) === report.fy;
+  const today = new Date().toISOString().slice(0, 10);
+  // Advance tax applies once the year's total tax reaches ₹10,000.
+  const nextInstalment = isCurrentYear && t.totalTaxInr >= 10_000 ? advanceTaxSchedule(report.fy, t.totalTaxInr).find((i) => i.due >= today) : undefined;
+  const assumedTax = t.incomeFromUnknownCostInr * 0.3 * 1.04;
+  const confirmedTax = Math.max(0, t.totalTaxInr - assumedTax);
+  const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
+
+  const [showAllUnknown, setShowAllUnknown] = useState(false);
+  const unknownShown = showAllUnknown ? report.unknownCost : report.unknownCost.slice(0, 5);
+
+  const [showAllTokens, setShowAllTokens] = useState(false);
+  const fullTree = useMemo(() => buildTree(report), [report]);
+  const tree = showAllTokens ? fullTree : fullTree.slice(0, TOKENS_SHOWN);
+
+  return (
+    <>
+      {/* Level 1: the answer, as a person would ask it. */}
+      <Level n={1} title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${report.swapsInYear} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
+        <Card padding={6} elevation="low">
+          <VStack gap={5}>
+            {t.totalTaxInr > 0 ? (
+              <VStack gap={2}>
+                <Heading level={3} type="display-2">
+                  You owe about {inr(t.totalTaxInr)}
+                </Heading>
+                <Text type="large" color="secondary">
+                  That is 30% of {inr(t.incomeInr)} in taxable gains, plus 4% cess of {inr(t.cessInr)}.
+                </Text>
+                {assumedTax >= 1 && (
+                  <Text color="secondary">
+                    {inr(confirmedTax)} of it is certain. The other {inr(assumedTax)} comes from tokens whose purchase price we don&apos;t know, counted as free.
+                    Add what you paid below and it will drop.
+                  </Text>
+                )}
+              </VStack>
+            ) : (
+              <VStack gap={2}>
+                <Heading level={3} type="display-2">
+                  No tax due on these swaps
+                </Heading>
+                <Text type="large" color="secondary">
+                  {report.swapsInYear ? "None of your swaps this year made a gain." : "We found no swaps from this wallet in this year."} Any sales still go in Schedule
+                  VDA, with income of ₹0.
+                </Text>
+              </VStack>
+            )}
+            <Grid columns={{ minWidth: 170 }} gap={3}>
+              <Tile label="Tax to pay (30% + cess)" value={inr(t.totalTaxInr)} tone="accent" />
+              <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
+              <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
+              <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
+            </Grid>
+            <Attribution />
+          </VStack>
+        </Card>
+
+        {nextInstalment && t.totalTaxInr > 0 && (
+          <Banner
+            status="info"
+            title={`Advance tax: next instalment due ${niceDate(nextInstalment.due)}`}
+            description={`If your total tax for the year is ₹10,000 or more, you pay it in instalments. By ${niceDate(nextInstalment.due)}, ${Math.round(
+              nextInstalment.share * 100,
+            )}% of the year's tax should be paid. For these swaps alone that is ${inr(nextInstalment.cumulativeInr)}, less anything you've already paid.`}
+            collapsible={false}
+          />
+        )}
+
+        {report.unknownCost.length > 0 && (
+          <Banner
+            status="warning"
+            title={`We don't know what you paid for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`}
+            description="They were bought before the history we read, or on an exchange and sent here. Until you add a price we count them as free (₹0 cost): safe, but it makes your tax higher. Enter what you paid per token and everything updates. Biggest first."
+            collapsible={{ defaultIsOpen: true }}
+          >
+            <VStack gap={3} padding={4}>
+              {unknownShown.map((u) => (
+                <HStack key={u.mint} gap={4} vAlign="end" wrap="wrap">
+                  <VStack gap={0.5} width={260}>
+                    <Text weight="semibold">{u.symbol}</Text>
+                    <Text type="supporting" color="secondary">
+                      {qty(u.amount)} sold for {inr(u.considerationInr)}
+                    </Text>
+                  </VStack>
+                  <NumberInput
+                    label={`What you paid per ${u.symbol}`}
+                    value={costs[u.mint] ?? null}
+                    onChange={(v) => onCost(u.mint, v ?? 0)}
+                    min={0}
+                    step={null}
+                    units="₹"
+                    placeholder="0"
+                    width={220}
+                    hasClear
+                  />
+                </HStack>
+              ))}
+              {report.unknownCost.length > 5 && (
+                <HStack>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label={showAllUnknown ? "Show fewer" : `Show all ${report.unknownCost.length} tokens`}
+                    onClick={() => setShowAllUnknown((s) => !s)}
+                  />
+                </HStack>
+              )}
+            </VStack>
+          </Banner>
+        )}
+
+        {t.ignoredLossInr < 0 && (
+          <Banner
+            status="info"
+            title="Why your losses don't lower the bill"
+            description={`Indian law taxes each crypto gain on its own. A loss on one swap can't be set against a gain on another, not even on the same coin, and it can't be carried to next year. If losses could count, your taxable gain would be ${inr(
+              Math.max(0, t.incomeInr + t.ignoredLossInr),
+            )} instead of ${inr(t.incomeInr)}.`}
+            collapsible={false}
+          />
+        )}
+
+        {(warnings.length > 0 || report.unpriced.length > 0) && (
+          <Banner
+            status="warning"
+            title="Things to check"
+            description={[
+              ...warnings,
+              ...(report.unpriced.length ? [`${report.unpriced.length} swap(s) had no price for either token and were left out; usually dust or spam tokens.`] : []),
+            ].join(" ")}
+            collapsible={false}
+          />
+        )}
+      </Level>
+
+      {/* Levels 2-4: zoom from tokens to sales to the purchase lots each sale used. */}
+      <Level
+        n={2}
+        title="Where the number comes from"
+        hint="Each token rolls up its sales; open a token to see each sale, and a sale to see the purchase lots it used (first in, first out). Every sale links to its Solana transaction."
+      >
+        {fullTree.length ? (
+          <Card padding={0}>
+            <TreeTable data={tree} />
+          </Card>
+        ) : (
+          <Card variant="muted" padding={6}>
+            <Text color="secondary">Nothing to report for this year.</Text>
+          </Card>
+        )}
+        {fullTree.length > TOKENS_SHOWN && (
+          <HStack>
+            <Button
+              variant="secondary"
+              size="sm"
+              label={showAllTokens ? "Show the top tokens only" : `Show all ${fullTree.length} tokens`}
+              onClick={() => setShowAllTokens((s) => !s)}
+            />
+          </HStack>
+        )}
+        <Attribution />
+      </Level>
+
+      {/* The deliverable. */}
+      <Level n={3} title="Your Schedule VDA" hint={`${report.rows.length} lines, one per sale and purchase lot. This is what goes in your income-tax return.`}>
+        <Grid columns={{ minWidth: 340 }} gap={4}>
+          <Card padding={5}>
+            <VStack gap={3}>
+              <Heading level={3}>Download</Heading>
+              <Text color="secondary">
+                A CSV with the columns the ITR asks for: dates of acquisition and transfer, cost, consideration and income. Hand it to your CA or copy it into the
+                return.
+              </Text>
+              <HStack gap={2} wrap="wrap" className="print:hidden">
+                <Button variant="primary" label="Download CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
+                <Button variant="secondary" label="Print / save PDF" onClick={() => window.print()} />
+              </HStack>
+            </VStack>
+          </Card>
+
+          <Card padding={5}>
+            <VStack gap={3}>
+              <Heading level={3}>Prove the wallet is yours</Heading>
+              <Text color="secondary">
+                A wallet address doesn&apos;t say who owns it. Sign a short message and anyone can check, on the Verify page, that the owner produced this exact file.
+                Signing is free and moves no funds.
+              </Text>
+              {proof ? (
+                <VStack gap={2}>
+                  <Card variant="muted" padding={3}>
+                    <Text type="code" wordBreak="break-all">
+                      {proof.message}
+                    </Text>
+                  </Card>
+                  <Text type="supporting" color="secondary" wordBreak="break-all">
+                    Signature: {proof.signature}
+                  </Text>
+                  <HStack className="print:hidden">
+                    <Button
+                      variant="secondary"
+                      label="Download proof"
+                      onClick={() => download(`${fileBase}-proof.json`, JSON.stringify(proof, null, 2), "application/json")}
+                    />
+                  </HStack>
+                </VStack>
+              ) : (
+                <HStack className="print:hidden">
+                  <Button
+                    variant="primary"
+                    label={canSign ? `Sign with ${signerName}` : "Connect this wallet above to sign"}
+                    isDisabled={!canSign}
+                    onClick={onSign}
+                  />
+                </HStack>
+              )}
+            </VStack>
+          </Card>
+        </Grid>
+        <Text type="supporting" color="secondary">
+          Covers swaps on Solana DEXes (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades, transfers, staking
+          rewards, airdrops, NFT sales and surcharge for very high incomes. Not tax advice; check your return with a chartered accountant.
+        </Text>
+      </Level>
+    </>
+  );
+}
+
+const columns = [
+  {
+    key: "label",
+    header: "Token › sale › purchase",
+    width: proportional(1),
+    renderCell: (n: TreeNode) =>
+      n.level === "token" ? (
+        <VStack gap={0.5}>
+          <Text weight="semibold" maxLines={1}>
+            {n.label}
+          </Text>
+          <HStack gap={1} vAlign="center">
+            <Text type="supporting" color="secondary">
+              {n.sales} {n.sales === 1 ? "sale" : "sales"}
+            </Text>
+            {n.unknownCost && <Badge variant="warning" label="cost?" />}
+          </HStack>
+        </VStack>
+      ) : n.level === "sale" ? (
+        <VStack gap={0.5}>
+          <Text maxLines={1}>Sold {niceDate(n.transferredOn!)}</Text>
+          {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
+          {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
+        </VStack>
+      ) : (
+        <Text color="secondary" maxLines={1}>
+          {n.acquiredOn ? `Bought ${niceDate(n.acquiredOn)}` : n.label}
+        </Text>
+      ),
+  },
+  {
+    key: "amount",
+    header: "Amount",
+    width: pixel(90),
+    align: "end" as const,
+    renderCell: (n: TreeNode) => (
+      <Text hasTabularNumbers hasTruncateTooltip>
+        {qtyShort(n.amount)}
+      </Text>
+    ),
+  },
+  {
+    key: "considerationInr",
+    header: "Sold for",
+    width: pixel(110),
+    align: "end" as const,
+    renderCell: (n: TreeNode) => <Text hasTabularNumbers>{inr(n.considerationInr)}</Text>,
+  },
+  {
+    key: "costInr",
+    header: "Cost",
+    width: pixel(110),
+    align: "end" as const,
+    renderCell: (n: TreeNode) => (
+      <Text hasTabularNumbers color={n.unknownCost && n.level !== "token" ? "secondary" : undefined}>
+        {n.unknownCost && n.level === "lot" ? "₹0 (?)" : inr(n.costInr)}
+      </Text>
+    ),
+  },
+  {
+    key: "incomeInr",
+    header: "Taxable",
+    width: pixel(110),
+    align: "end" as const,
+    renderCell: (n: TreeNode) => (
+      <Text hasTabularNumbers weight="semibold" color={n.incomeInr > 0 ? "primary" : "secondary"}>
+        {inr(n.incomeInr)}
+      </Text>
+    ),
+  },
+  {
+    key: "lossInr",
+    header: "Ignored loss",
+    width: pixel(100),
+    align: "end" as const,
+    renderCell: (n: TreeNode) => (
+      <Text hasTabularNumbers color="secondary">
+        {n.lossInr < 0 ? inr(-n.lossInr) : "–"}
+      </Text>
+    ),
+  },
+  {
+    key: "txHash",
+    header: "Proof",
+    width: pixel(80),
+    renderCell: (n: TreeNode) =>
+      n.level === "sale" && n.txHash ? (
+        <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink>
+          Tx
+        </Link>
+      ) : n.level === "token" ? (
+        <Link href={`https://solscan.io/token/${n.mint}`} isExternalLink color="secondary">
+          Token
+        </Link>
+      ) : null,
+  },
+];
+
+function TreeTable({ data }: { data: TreeNode[] }) {
+  const { visibleData, treeConfig } = useTableTreeState<TreeNode>({ data, idKey: "id" });
+  const tree = useTableTreeData({ ...treeConfig, hasExpandAllControl: true });
+  return <Table data={visibleData} columns={columns} idKey="id" hasHover density="compact" plugins={{ tree }} />;
+}

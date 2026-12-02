@@ -1,69 +1,83 @@
-import Image from "next/image";
+"use client";
+
+import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { Badge } from "@astryxdesign/core/Badge";
+import { HStack } from "@astryxdesign/core/HStack";
+import ReportApp from "@/components/ReportApp";
+
+const STEPS = [
+  {
+    n: "1",
+    title: "Read every swap",
+    body: "Coingecko records each DEX trade your wallet made on Solana, with the US dollar price of both tokens at that second. We read up to four years of them.",
+  },
+  {
+    n: "2",
+    title: "Price it in rupees",
+    body: "Each swap is converted to rupees at that day's dollar rate. What you received sets the sale value, and becomes the cost of what you now hold.",
+  },
+  {
+    n: "3",
+    title: "Apply India's rules",
+    body: "Costs are matched first in, first out. Gains are taxed at 30% plus 4% cess. Losses are shown but never subtracted, because the law doesn't allow it.",
+  },
+];
+
+const RULES = [
+  "Crypto, stablecoins and most tokens are Virtual Digital Assets (VDAs). Selling or swapping one is a transfer, and the gain is taxed at a flat 30%, plus 4% cess.",
+  "Only what you paid for the token counts as a cost. Fees, including the 1–3% that trading bots and apps add, don't.",
+  "A loss can't reduce any other income or gain, and can't be carried forward. A loss-making sale is still listed, with income of ₹0.",
+  "Spending USDC counts too: if the rupee falls while you hold it, spending it creates a taxable gain in rupees.",
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <Layout height="auto" contentWidth={1120}>
+      <LayoutContent padding={6} role="main">
+      <VStack gap={10} paddingBlock={6}>
+        <ReportApp />
+
+        <VStack gap={4} id="how" className="print:hidden">
+          <Heading level={2}>How it works</Heading>
+          <Grid columns={{ minWidth: 260 }} gap={4}>
+            {STEPS.map((s) => (
+              <Card key={s.n} padding={5}>
+                <VStack gap={2}>
+                  <HStack gap={2} vAlign="center">
+                    <Badge variant="orange" label={s.n} />
+                    <Heading level={3}>{s.title}</Heading>
+                  </HStack>
+                  <Text color="secondary">{s.body}</Text>
+                </VStack>
+              </Card>
+            ))}
+          </Grid>
+        </VStack>
+
+        <Card variant="muted" padding={6} className="print:hidden">
+          <VStack gap={3}>
+            <Heading level={2}>The rules, in plain words</Heading>
+            <VStack gap={2}>
+              {RULES.map((r) => (
+                <HStack key={r} gap={2}>
+                  <Text color="secondary">•</Text>
+                  <Text color="secondary">{r}</Text>
+                </HStack>
+              ))}
+            </VStack>
+            <Text type="supporting" color="secondary">
+              Section 115BBH of the Income-tax Act 1961, carried into the Income-tax Act 2025 from 1 April 2026. Indian exchanges deduct 1% TDS on sales; on-chain
+              DEX swaps don&apos;t, so there is no TDS credit here. Check your return with a chartered accountant.
+            </Text>
+          </VStack>
+        </Card>
+      </VStack>
+      </LayoutContent>
+    </Layout>
   );
 }

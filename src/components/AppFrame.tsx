@@ -1,0 +1,52 @@
+"use client";
+
+import { AppShell } from "@astryxdesign/core/AppShell";
+import { TopNav } from "@astryxdesign/core/TopNav";
+import { HStack } from "@astryxdesign/core/HStack";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { Link } from "@astryxdesign/core/Link";
+import { Badge } from "@astryxdesign/core/Badge";
+
+export default function AppFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <AppShell
+      height="auto"
+      variant="surface"
+      topNav={
+        <TopNav
+          className="print:hidden"
+          heading={
+            <Link href="/" color="primary" weight="semibold">
+              <HStack gap={2} vAlign="center">
+                <Badge variant="orange" label="₹" />
+                <Text weight="semibold">VDA Ledger</Text>
+              </HStack>
+            </Link>
+          }
+          endContent={
+            <HStack gap={1}>
+              <Button variant="ghost" size="sm" label="How it works" href="/#how" />
+              <Button variant="ghost" size="sm" label="Verify a report" href="/verify" />
+            </HStack>
+          }
+        />
+      }
+    >
+      <VStack gap={0} minHeight="100dvh">
+        {children}
+        <VStack as="footer" padding={6} gap={1} hAlign="center" className="border-t border-border print:hidden">
+          <Text type="supporting" color="secondary" justify="center">
+            Price and trade data by{" "}
+            <Link href="https://www.coingecko.com/en/api" isExternalLink>
+              Coingecko API
+            </Link>
+            . Not tax advice: check your return with a chartered accountant.
+          </Text>
+          <Text type="supporting" color="secondary">Built for the Long Tail hackathon on Solana.</Text>
+        </VStack>
+      </VStack>
+    </AppShell>
+  );
+}
