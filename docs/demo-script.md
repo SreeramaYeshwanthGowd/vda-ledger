@@ -52,6 +52,6 @@ Before recording, send the busy-trader address to @vdaledger_bot once and run th
 
 ## 7. Close [2:50–3:00]
 
-**Show:** the README architecture diagram.
+**Show:** the closing card (logo, live link, @vdaledger_bot). GitHub's diagram viewer doesn't render in the recorder, so the card stands in for the README diagram.
 
 **Say:** "Coingecko data drives every number. Solana checks it and proves it. On the web, X, Telegram and in your wallet, ready for the 15 December advance-tax deadline. VDA Ledger."
