@@ -12,7 +12,7 @@ Record at 1280×800 with the busy-trader sample wallet. Each scene lists what to
 
 **Show:** click "Try a busy memecoin trader".
 
-**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, 1,436 this year here, value each at its execution price and convert it to rupees. Level one is the answer: about ₹5.7 lakh. And it's honest about how sure it is."
+**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, 1,308 this year here, value each at its execution price and convert it to rupees. Where the feed got a route wrong, we re-read that transaction straight from Solana. Level one is the answer: about ₹5.6 lakh. And it's honest about how sure it is."
 
 **Show:** point at the badges: certain, estimated, and counted as free.
 
@@ -20,7 +20,7 @@ Record at 1280×800 with the busy-trader sample wallet. Each scene lists what to
 
 **Show:** the "Purchase prices estimated" banner, then press "Count them as free instead".
 
-**Say:** "A lot of this wallet's SOL and tokens came in from outside, so no swap shows what they cost. Counting them as free is the strictest reading: ₹10.6 lakh. Instead, every transfer in becomes a purchase priced on the day it arrived, and anything with no record uses the lowest price before the sale, so we never understate your tax. Know your real price? Type it in and everything recalculates."
+**Say:** "A lot of this wallet's SOL and tokens came in from outside, so no swap shows what they cost. Counting them as free is the strictest reading: ₹10.3 lakh. Instead, every transfer in becomes a purchase priced on the day it arrived, and anything with no record uses the lowest price before the sale, so we never understate your tax. Know your real price? Type it in and everything recalculates."
 
 ## 4. Zoom in [1:30–2:00]
 

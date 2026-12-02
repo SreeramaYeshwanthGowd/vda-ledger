@@ -14,8 +14,11 @@ export interface SwapLeg {
   usdPrice: number;
 }
 
-/** anomalous: Coingecko flagged an unusual price. repriced: the two sides disagreed and we used the reliable one. */
-export type SwapFlag = "anomalous" | "repriced";
+/**
+ * anomalous: Coingecko flagged an unusual price. repriced: the two sides disagreed and we used the reliable one.
+ * onchain: the feed's legs looked broken, so what moved was read from the Solana transaction itself.
+ */
+export type SwapFlag = "anomalous" | "repriced" | "onchain";
 
 export interface Swap {
   id: string;

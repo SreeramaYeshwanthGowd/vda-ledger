@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toSwaps, USDC, WSOL, type WalletTrade } from "./normalize";
+import { suspectTxs, toSwaps, USDC, WSOL, type WalletTrade } from "./normalize";
 
 let n = 0;
 function trade(tx: string, from: string, to: string, fromAmt: number, toAmt: number, pFrom: number, pTo: number, pool = `pool${++n}`): WalletTrade {
@@ -90,6 +90,35 @@ describe("toSwaps", () => {
   it("treats a stablecoin with a missing price as $1", () => {
     const { swaps } = toSwaps("W", [trade("tx9", "BONK", USDC, 1_000_000, 25, 0, 0)], new Map());
     expect(swaps[0].valueUsd).toBeCloseTo(25, 6);
+  });
+
+  it("takes what moved from the chain when the feed missed a leg", () => {
+    // Real case (tx 3hh1…): the feed lost the ZINU -> USDC hop, so 450 USDC looked sold. On chain the
+    // wallet gave up 31.78M ZINU and received 3.928 SOL; USDC never changed.
+    const trades = [
+      trade("tx10", USDC, WSOL, 225.27, 0.225, 1, 113.4),
+      trade("tx10", USDC, "ZEC", 225.16, 0.017, 1, 1478.6),
+      trade("tx10", "ZINU", WSOL, 15_892_078, 0.2, 0.0000134, 113.4),
+    ];
+    const chain = new Map([["tx10", new Map([["ZINU", -31_784_156.49], [WSOL, 3.928]])]]);
+    const before = toSwaps("W", trades, new Map());
+    expect(suspectTxs(before.swaps)).toEqual(["tx10"]);
+    const { swaps, stats } = toSwaps("W", trades, new Map(), chain);
+    expect(stats.onchain).toBe(1);
+    expect(swaps).toHaveLength(1);
+    expect(swaps[0].sold).toMatchObject({ mint: "ZINU", amount: 31_784_156.49 });
+    expect(swaps[0].bought).toMatchObject({ mint: WSOL, amount: 3.928 });
+    expect(swaps[0].valueUsd).toBeCloseTo(3.928 * 113.4, 6); // valued by the SOL received
+    expect(swaps[0].flags).toContain("onchain");
+  });
+
+  it("prices SOL from nearby trades when only the chain shows it", () => {
+    const trades = [trade("tx11", "AAA", "BBB", 100, 50, 0, 0), trade("tx12", WSOL, USDC, 1, 150, 150, 1)];
+    const chain = new Map([["tx11", new Map([["AAA", -100], [WSOL, 2]])]]);
+    const { swaps } = toSwaps("W", trades, new Map(), chain);
+    const s = swaps.find((x) => x.txHash === "tx11")!;
+    expect(s.bought).toMatchObject({ mint: WSOL, amount: 2 });
+    expect(s.valueUsd).toBeCloseTo(300, 6);
   });
 
   it("skips a round trip where nothing is clearly given up", () => {

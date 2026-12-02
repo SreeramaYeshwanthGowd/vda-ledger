@@ -481,6 +481,7 @@ const columns = [
           <Text maxLines={1}>Sold {niceDate(n.transferredOn!)}</Text>
           {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
           {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
+          {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
         </VStack>
       ) : (
         <Text color="secondary" maxLines={1}>

@@ -48,6 +48,17 @@ export interface NormalizeStats {
   duplicates: number;
   /** transactions where nothing was clearly given up or received (e.g. a round trip) */
   unmatched: number;
+  /** transactions whose tokens and amounts were taken from the chain instead of the feed */
+  onchain: number;
+}
+
+/** Transactions whose feed legs look broken: several tokens on one side, or sides that disagree >3x. Worth checking on chain. */
+export function suspectTxs(swaps: Swap[]): string[] {
+  const by = new Map<string, Swap[]>();
+  for (const s of swaps) by.set(s.txHash, [...(by.get(s.txHash) ?? []), s]);
+  return [...by]
+    .filter(([, g]) => new Set(g.map((s) => s.sold.mint)).size > 1 || new Set(g.map((s) => s.bought.mint)).size > 1 || g.some((s) => s.flags?.includes("repriced")))
+    .map(([tx]) => tx);
 }
 
 // Raw trades -> the swaps the wallet actually made, one transaction at a time:
@@ -55,8 +66,15 @@ export interface NormalizeStats {
 // 2. net each token, so SOL -> USDC -> BONK (or a route split over two pools) becomes SOL -> BONK
 // 3. value it by the most trustworthy side: USDC/USDT, then SOL, then what was received.
 //    If the two sides disagree by >3x, flag it
-export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<string, string>): { swaps: Swap[]; stats: NormalizeStats } {
-  const stats: NormalizeStats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0 };
+// `chain`: for transactions already checked on Solana, the wallet's real balance change per mint.
+// It decides which tokens were sold and bought, and how much; the feed still supplies prices.
+export function toSwaps(
+  wallet: string,
+  trades: WalletTrade[],
+  symbols: Map<string, string>,
+  chain?: Map<string, Map<string, number>>,
+): { swaps: Swap[]; stats: NormalizeStats } {
+  const stats: NormalizeStats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0, onchain: 0 };
   const byTx = new Map<string, WalletTrade[]>();
   for (const t of trades) {
     const g = byTx.get(t.attributes.tx_hash) ?? [];
@@ -65,6 +83,15 @@ export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<stri
   }
   const sym = (m: string) => symbols.get(m) ?? short(m);
   const swaps: Swap[] = [];
+  // SOL prices seen anywhere in the history, for a checked transaction whose SOL leg the feed missed.
+  const solPrices: [number, number][] = [];
+  for (const t of trades) {
+    const a = t.attributes;
+    const ms = Date.parse(a.block_timestamp);
+    if (a.from_token_address === WSOL && num(a.price_from_in_usd) > 0) solPrices.push([ms, num(a.price_from_in_usd)]);
+    if (a.to_token_address === WSOL && num(a.price_to_in_usd) > 0) solPrices.push([ms, num(a.price_to_in_usd)]);
+  }
+  const solNear = (ms: number) => solPrices.reduce((best, p) => (!best || Math.abs(p[0] - ms) < Math.abs(best[0] - ms) ? p : best), null as [number, number] | null)?.[1] ?? 0;
 
   for (const [tx, group] of byTx) {
     const seen = new Set<string>();
@@ -101,8 +128,26 @@ export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<stri
 
     const price = (n: Net) => (n.priceWeight > 0 ? n.priceSum / n.priceWeight : 0);
     const isZero = (n: Net) => Math.abs(n.delta) <= 1e-6 * Math.max(n.gross, 1e-12);
-    const sold = [...net.entries()].filter(([, n]) => !isZero(n) && n.delta < 0).map(([mint, n]) => ({ mint, amount: -n.delta, usd: -n.delta * price(n), price: price(n) }));
-    const bought = [...net.entries()].filter(([, n]) => !isZero(n) && n.delta > 0).map(([mint, n]) => ({ mint, amount: n.delta, usd: n.delta * price(n), price: price(n) }));
+    let sold = [...net.entries()].filter(([, n]) => !isZero(n) && n.delta < 0).map(([mint, n]) => ({ mint, amount: -n.delta, usd: -n.delta * price(n), price: price(n) }));
+    let bought = [...net.entries()].filter(([, n]) => !isZero(n) && n.delta > 0).map(([mint, n]) => ({ mint, amount: n.delta, usd: n.delta * price(n), price: price(n) }));
+    // Trust the chain over the feed for what moved; keep the feed's prices where it has them.
+    const onChain = chain?.get(tx);
+    let checked = false;
+    if (onChain) {
+      const p = (mint: string) => {
+        const n = net.get(mint);
+        const known = n ? price(n) : 0;
+        return known || (mint === WSOL ? solNear(Date.parse(legs[0].attributes.block_timestamp)) : 0);
+      };
+      const cs = [...onChain].filter(([, d]) => d < 0).map(([mint, d]) => ({ mint, amount: -d, usd: -d * p(mint), price: p(mint) }));
+      const cb = [...onChain].filter(([, d]) => d > 0).map(([mint, d]) => ({ mint, amount: d, usd: d * p(mint), price: p(mint) }));
+      if (cs.length && cb.length) {
+        sold = cs;
+        bought = cb;
+        checked = true;
+        stats.onchain++;
+      }
+    }
     if (!sold.length || !bought.length) {
       stats.unmatched++;
       continue;
@@ -141,6 +186,7 @@ export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<stri
       flags.push("anomalous");
       stats.anomalous++;
     }
+    if (checked) flags.push("onchain");
 
     // Usually one token in, one out. If more, split the value by each side's share.
     const shareS = (s: (typeof sold)[number]) => (vSold > 0 ? s.usd / vSold : 1 / sold.length);

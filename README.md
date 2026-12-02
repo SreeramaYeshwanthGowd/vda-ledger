@@ -55,7 +55,7 @@ Data is credited as "Data by Coingecko API" wherever it's shown, and in the deta
 - **Blink.** `https://vda-ledger.vercel.app/tax` is a Solana Action. In a blink-aware wallet or on X it renders as a card: connect, pick the year, and the card turns into your tax for that year, with a button to the full report. Nothing is signed and it needs no SOL. To try it without a blink-aware wallet, [vda-ledger.vercel.app/blink](https://vda-ledger.vercel.app/blink) draws the same card straight from the action's API, and has a sample-wallet button. The result card's image is signed, so a hand-edited URL can't make it show a different number. The routes are in `src/app/api/actions/tax/`, and they use the same code as the website, so both give the same number.
 - **Wallets.** Phantom, Solflare, Backpack and others are picked up through the Wallet Standard. You can also just paste an address, and combine up to three wallets you own (say, your main wallet and a trading-bot wallet). A buy in one is matched to a sell in another, and tokens moved between them aren't counted as new purchases.
 - **Proof of ownership.** A wallet address doesn't say who owns it, which matters when you hand a report to a CA. You can sign a message (`solana:signMessage`) that names the wallets, the year and the SHA-256 of both CSVs. With more than one wallet, each of them signs, and `/verify` names any that didn't. You can also write that hash to mainnet in a Memo transaction (`solana:signAndSendTransaction`, about 0.000005 SOL), which gives it a timestamp. `/verify` checks the signature in the browser and reads the memo back over RPC.
-- **On-chain evidence.** Every sale in the table links to its transaction.
+- **On-chain evidence.** Every sale in the table links to its transaction. Where the price feed's version of a swap looks broken, the swap is rebuilt from the transaction's actual balance changes (see "Checking the numbers").
 
 ## Tokens with no visible purchase
 
@@ -64,12 +64,13 @@ This was the hardest part. A lot of what people sell came into the wallet some o
 - **Transfers in:** each transfer into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price. FIFO matching uses those lots like any other.
 - **No transfer record** (native SOL, for example): the cost is the *lowest* market price between the wallet's first activity and the sale. That can overstate your gain but never understate it, and the purchase date can't land after the sale.
 
-The strict "counted as free" figure is always shown next to the estimate, and a price you type in replaces the estimate for that token. On the busy sample wallet (FY 2026-27, 1,436 swaps) the strict figure is about ₹10.6 lakh and the estimated one about ₹5.7 lakh.
+The strict "counted as free" figure is always shown next to the estimate, and a price you type in replaces the estimate for that token. On the busy sample wallet (FY 2026-27, 1,308 swaps) the strict figure is about ₹10.3 lakh and the estimated one about ₹5.6 lakh.
 
 ## Checking the numbers
 
 - **Against the chain:** I took 50 random swaps and compared Coingecko's amounts with the wallet's actual balance changes from Solana RPC. All 50 token amounts matched exactly. On the SOL side the wallet always paid a bit more than the trade itself (median 2.5%). That's trading-bot fees, priority fees and tips, which Indian law doesn't let you deduct anyway.
-- **On real data:** across the busy wallet's 4,692 Schedule VDA lines, no purchase date falls after its sale, and the CSV total matches the screen.
+- **Broken routes:** sometimes Coingecko's feed misses one leg of a multi-hop route. In one real case, 31.8M ZINU went out for 3.93 SOL, but the feed showed 450 USDC being sold as well. Transactions like that (several tokens on one side, or sides that disagree by more than 3x) are read again from Solana itself, and what actually left and arrived in the wallet replaces the feed's version. On the busy wallet that's 175 transactions; they're marked "checked on-chain" in the table. This uses Helius's parsed-transactions API, 100 per call (`HELIUS_API_KEY`); without the key the report still works, just without this check.
+- **On real data:** across the busy wallet's 4,657 Schedule VDA lines, no purchase date falls after its sale, and the CSV total matches the screen.
 - **Unit tests:** the tax engine, trade cleaning, the estimates, the breakdown table and the proof/memo code all have tests (`npm test`).
 
 ## The rules it applies

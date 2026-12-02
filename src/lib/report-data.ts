@@ -1,7 +1,8 @@
 import "server-only";
 import bs58 from "bs58";
 import { coinInrSeries, tokenSymbols, tokenUsdDaily, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
-import { toSwaps, USDC, USDT, WSOL } from "./normalize";
+import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
+import { chainDeltas } from "./onchain";
 import { computeReport, estimateInputs, fyBounds, rateAt, withoutSwapTransfers, type Estimates, type RateSeries, type Swap, type TaxReport } from "./tax";
 
 // Data loading shared by the API routes and the Blink. The website runs the same steps from the
@@ -40,15 +41,24 @@ export async function loadReportData(wallets: string[], fy: string, historyYears
   const mints = raw.flat().flatMap((t) => [t.attributes.from_token_address, t.attributes.to_token_address]);
   const [symbols, rates] = await Promise.all([tokenSymbols(mints), usdInrRates(from, to)]);
 
+  // Where the feed's legs look broken, read what really moved from the chain and normalize again.
+  const firstPass = wallets.map((w, i) => toSwaps(w, raw[i], symbols));
+  const checks = await Promise.all(wallets.map((w, i) => chainDeltas(w, suspectTxs(firstPass[i].swaps))));
+
   const swaps: Swap[] = [];
-  const stats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0 };
+  const stats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0, onchain: 0 };
+  let unchecked = 0;
   wallets.forEach((w, i) => {
-    const r = toSwaps(w, raw[i], symbols);
+    const r = checks[i].deltas.size ? toSwaps(w, raw[i], symbols, checks[i].deltas) : firstPass[i];
     swaps.push(...r.swaps);
     for (const k of Object.keys(stats) as (keyof typeof stats)[]) stats[k] += r.stats[k];
+    unchecked += checks[i].failed;
   });
 
   const warnings: string[] = [];
+  if (stats.onchain)
+    warnings.push(`${stats.onchain} swap(s) had a step missing from the price feed, so what was sold and bought was read from the Solana transaction itself. They're marked "checked on-chain".`);
+  if (unchecked) warnings.push(`${unchecked} swap(s) looked incomplete in the price feed but couldn't be checked on Solana just now. Run the report again to retry.`);
   if (stats.repriced)
     warnings.push(`${stats.repriced} swap(s) had prices on the two sides that disagreed by more than 3x; we valued them by the SOL or stablecoin side. They're marked "price checked" in the table.`);
   if (stats.anomalous) warnings.push(`${stats.anomalous} swap(s) were flagged by Coingecko as having unusual prices. They're marked "unusual price" in the table.`);
