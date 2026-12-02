@@ -66,6 +66,17 @@ export interface EstimateData {
   series: Record<string, RateSeries>;
   /** earliest of the first swap and the first incoming transfer */
   firstActivity: string;
+  /** tokens whose prices couldn't be loaded this time; they count as free until a retry */
+  failedMints: number;
+}
+
+/** Runs `fn` over `items`, at most `limit` at a time. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 /** Market evidence for tokens sold without a known purchase. See Estimates in tax.ts. */
@@ -76,16 +87,21 @@ export async function loadEstimates(wallets: string[], mints: string[], from: Da
   ]);
 
   // One daily INR series per token: listed coins directly, onchain tokens from USD candles.
+  // A few at a time: 40 at once trips the rate limit, and a token that silently fails counts as free.
   const series: Record<string, RateSeries> = {};
-  await Promise.all(
-    mints.map(async (mint) => {
+  let failedMints = 0;
+  await pool(mints, 6, async (mint) => {
+    try {
       const coinId = LISTED[mint];
       const s = coinId
         ? await coinInrSeries(coinId, from, to)
         : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
       if (s.length) series[mint] = s;
-    }),
-  );
+    } catch (e) {
+      failedMints++;
+      console.warn(`price series failed for ${mint}:`, e instanceof Error ? e.message : e);
+    }
+  });
 
   const wanted = new Set(mints);
   const own = new Set(wallets);
@@ -103,15 +119,19 @@ export async function loadEstimates(wallets: string[], mints: string[], from: Da
     lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
   }
 
-  return { lots, series, firstActivity: new Date(firstMs).toISOString() };
+  return { lots, series, firstActivity: new Date(firstMs).toISOString(), failedMints };
 }
 
 /** The whole report in one go, estimates included: what the website shows by default. */
-export async function buildReport(wallets: string[], fy: string, historyYears = 1): Promise<{ data: ReportData; report: TaxReport; estimated: boolean }> {
+export async function buildReport(
+  wallets: string[],
+  fy: string,
+  historyYears = 1,
+): Promise<{ data: ReportData; report: TaxReport; estimated: boolean; failedMints: number }> {
   const data = await loadReportData(wallets, fy, historyYears);
   const input = estimateInputs(data.swaps, data.rates, data.fy);
-  if (!input) return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false };
+  if (!input) return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false, failedMints: 0 };
   const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first));
   const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, firstActivity: est.firstActivity };
-  return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true };
+  return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true, failedMints: est.failedMints };
 }

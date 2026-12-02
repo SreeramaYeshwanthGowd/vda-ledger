@@ -169,6 +169,19 @@ export default function ReportApp() {
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
       const lots = withoutSwapTransfers(body.lots as (Estimates["lots"][number] & { txHash: string })[], d.swaps);
       setEstimates({ lots, series: body.series, firstActivity: body.firstActivity });
+      const failed = Number(body.failedMints) || 0;
+      if (failed > 0)
+        setData((cur) =>
+          cur === d
+            ? {
+                ...d,
+                warnings: [
+                  ...d.warnings,
+                  `Prices for ${failed} token${failed === 1 ? "" : "s"} couldn't be loaded just now, so ${failed === 1 ? "it counts" : "they count"} as free and your tax may be shown too high. Run it again in a minute.`,
+                ],
+              }
+            : cur,
+        );
     } catch (e) {
       setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Unknown tokens count as free.`);
     } finally {

@@ -24,12 +24,23 @@ async function cg<T>(path: string, ttlMs: number): Promise<T> {
   if (hit && Date.now() - hit.at < hit.ttl) return hit.value as T;
 
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(BASE + path, {
-      headers: { "x-cg-pro-api-key": key, accept: "application/json" },
-      cache: "no-store",
-    });
-    if (res.status === 429 && attempt < 3) {
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    const backoff = () => new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    let res: Response;
+    try {
+      res = await fetch(BASE + path, {
+        headers: { "x-cg-pro-api-key": key, accept: "application/json" },
+        cache: "no-store",
+      });
+    } catch (e) {
+      if (attempt < 3) {
+        await backoff();
+        continue;
+      }
+      throw e;
+    }
+    // Rate limits and server hiccups pass; retry them rather than lose the data.
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      await backoff();
       continue;
     }
     if (!res.ok) {
@@ -116,7 +127,10 @@ export async function coinInrSeries(coinId: string, from: Date, to: Date): Promi
   return res.prices.filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
 }
 
-/** Daily USD closes of a Solana token between two dates (up to 1,000 days), from its onchain candles. */
+/**
+ * Daily USD closes of a Solana token between two dates (up to 1,000 days), from its onchain candles.
+ * Empty if the token has no market; throws if the lookup itself failed, so the caller can say so.
+ */
 export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise<RateSeries> {
   const days = Math.min(1000, Math.ceil((to.getTime() - from.getTime()) / DAY_MS) + 2);
   const before = Math.floor(to.getTime() / 1000) + 86_400;
@@ -129,8 +143,9 @@ export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise
       .map(([ts, , , , close]) => [ts * 1000, close] as [number, number])
       .filter(([, p]) => p > 0)
       .sort((a, b) => a[0] - b[0]);
-  } catch {
-    return [];
+  } catch (e) {
+    if (e instanceof CoingeckoError && e.status === 404) return [];
+    throw e;
   }
 }
 

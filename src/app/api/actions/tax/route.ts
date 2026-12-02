@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   if (rateLimited(req, "blink")) return actionError("Too many checks from this network. Try again in an hour.", 429);
 
   try {
-    const { report, estimated } = await buildReport([account], fy);
+    const { report, estimated, failedMints } = await buildReport([account], fy);
     const t = report.totals;
     const open = { type: "external-link" as const, label: "See every swap and download for ITR", href: `/api/actions/tax/open?fy=${fy}` };
     const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
@@ -71,6 +71,9 @@ export async function POST(req: NextRequest) {
                 : `None of your ${report.swapsInYear} swaps made a gain. They still go in your return, with income of ₹0.`,
               t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law doesn't allow that.` : "",
               estimated && estimatedTax >= 1 ? `${inr(estimatedTax)} of it uses estimated purchase prices; type in what you really paid on the website.` : "",
+              failedMints > 0
+                ? `Prices for ${failedMints} token${failedMints === 1 ? "" : "s"} couldn't be loaded just now, so they count as free and the figure may be high. Check again in a minute.`
+                : "",
               "Not tax advice.",
             ]
               .filter(Boolean)
