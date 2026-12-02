@@ -21,6 +21,7 @@ import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, 
 import { anchorMemo } from "@/lib/anchor";
 import { proofMessage, sha256Hex, type Proof, type Signer } from "@/lib/proof";
 import Results from "./Results";
+import OpenInWallet from "./OpenInWallet";
 
 interface ApiData {
   fy: string;
@@ -317,6 +318,7 @@ export default function ReportApp() {
                   />
                 ))}
               </HStack>
+              {available.length === 0 && <OpenInWallet path="/" />}
             </VStack>
 
             <Divider />

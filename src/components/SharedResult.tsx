@@ -7,6 +7,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import OpenInWallet from "./OpenInWallet";
 
 export default function SharedResult({ cardSrc, wallet, fy }: { cardSrc: string; wallet: string; fy: string }) {
   const full = wallet ? `/?${new URLSearchParams({ wallet, fy })}` : "/";
@@ -29,6 +30,7 @@ export default function SharedResult({ cardSrc, wallet, fy }: { cardSrc: string;
             <Button variant="primary" size="lg" label="Check my own wallet" href="/" />
             {wallet && <Button variant="secondary" size="lg" label="See how this was worked out" href={full} />}
           </HStack>
+          <OpenInWallet path="/" />
         </VStack>
       </LayoutContent>
     </Layout>
