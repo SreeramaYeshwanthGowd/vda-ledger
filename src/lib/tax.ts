@@ -46,6 +46,10 @@ export interface ManualCost {
   inrPerToken: number;
   /** ISO date the tokens were acquired, if known */
   acquiredOn?: string;
+  /** "user": typed by the user. "estimate": market price on arrival, filled in for them. */
+  kind?: "user" | "estimate";
+  /** for estimates: how it was worked out, e.g. "market price on 2025-08-24, when it arrived" */
+  note?: string;
 }
 
 export interface VdaRow {
@@ -64,7 +68,9 @@ export interface VdaRow {
   gainInr: number;
   /** what goes in Schedule VDA: max(0, gain) */
   incomeInr: number;
-  costSource: "fifo" | "manual" | "unknown";
+  costSource: "fifo" | "manual" | "estimate" | "unknown";
+  /** for estimated costs: how the estimate was made */
+  costNote?: string;
   flags?: SwapFlag[];
 }
 
@@ -92,6 +98,8 @@ export interface TaxReport {
     incomeInr: number;
     /** part of incomeInr from sales whose purchase cost is unknown (counted at ₹0) */
     incomeFromUnknownCostInr: number;
+    /** part of incomeInr from sales whose purchase cost is an estimate */
+    incomeFromEstimatedCostInr: number;
     /** losses that Indian law does not let you use */
     ignoredLossInr: number;
     taxInr: number;
@@ -99,10 +107,11 @@ export interface TaxReport {
     totalTaxInr: number;
   };
   /**
-   * Tokens sold with no known purchase cost (counted at ₹0 cost unless the user adds one),
-   * biggest sale value first: those are the ones worth looking up.
+   * Tokens sold with no purchase in the wallet history, biggest sale value first: those are
+   * the ones worth looking up. `source` says how their cost is filled: "unknown" (₹0),
+   * "estimate" (market price on arrival) or "manual" (typed by the user).
    */
-  unknownCost: { mint: string; symbol: string; amount: number; considerationInr: number }[];
+  unknownCost: { mint: string; symbol: string; amount: number; considerationInr: number; source: "unknown" | "estimate" | "manual" }[];
   /** swaps skipped because no price was available for either side */
   unpriced: Swap[];
 }
@@ -178,7 +187,7 @@ export function computeReport(
   const lots = new Map<string, Lot[]>();
   const rows: VdaRow[] = [];
   const unpriced: Swap[] = [];
-  const unknown = new Map<string, { mint: string; symbol: string; amount: number; considerationInr: number }>();
+  const unknown = new Map<string, TaxReport["unknownCost"][number]>();
   const ordered = [...swaps].sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
   let swapsInYear = 0;
 
@@ -198,7 +207,7 @@ export function computeReport(
     // 1. Dispose of the sold token, matching cost FIFO.
     let remaining = s.sold.amount;
     const queue = lots.get(s.sold.mint) ?? [];
-    const pieces: { amount: number; cost: number; acquiredOn: string | null; source: VdaRow["costSource"] }[] = [];
+    const pieces: { amount: number; cost: number; acquiredOn: string | null; source: VdaRow["costSource"]; note?: string }[] = [];
     while (remaining > EPS && queue.length) {
       const lot = queue[0];
       const take = Math.min(lot.amount, remaining);
@@ -210,15 +219,22 @@ export function computeReport(
     if (remaining > EPS * Math.max(1, s.sold.amount)) {
       const m = manual.get(s.sold.mint);
       if (m) {
-        pieces.push({ amount: remaining, cost: remaining * m.inrPerToken, acquiredOn: m.acquiredOn ?? null, source: "manual" });
+        pieces.push({
+          amount: remaining,
+          cost: remaining * m.inrPerToken,
+          acquiredOn: m.acquiredOn ?? null,
+          source: m.kind === "estimate" ? "estimate" : "manual",
+          note: m.note,
+        });
       } else {
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
-        if (inYear) {
-          const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0 };
-          u.amount += remaining;
-          u.considerationInr += valueInr * (remaining / s.sold.amount);
-          unknown.set(s.sold.mint, u);
-        }
+      }
+      if (inYear) {
+        const source = m ? (m.kind === "estimate" ? "estimate" : "manual") : "unknown";
+        const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0, source };
+        u.amount += remaining;
+        u.considerationInr += valueInr * (remaining / s.sold.amount);
+        unknown.set(s.sold.mint, u);
       }
     }
     lots.set(s.sold.mint, queue);
@@ -241,6 +257,7 @@ export function computeReport(
           gainInr: round2(gain),
           incomeInr: round2(Math.max(0, gain)),
           costSource: p.source,
+          costNote: p.note,
           flags: s.flags,
         });
       }
@@ -288,6 +305,7 @@ export function computeReport(
       costInr: sum((r) => r.costInr),
       incomeInr,
       incomeFromUnknownCostInr: sum((r) => (r.costSource === "unknown" ? r.incomeInr : 0)),
+      incomeFromEstimatedCostInr: sum((r) => (r.costSource === "estimate" ? r.incomeInr : 0)),
       ignoredLossInr: sum((r) => Math.min(0, r.gainInr)),
       taxInr,
       cessInr,
@@ -343,7 +361,13 @@ export function toScheduleVdaCsv(report: TaxReport): string {
       r.symbol,
       r.mint,
       r.amount,
-      r.costSource === "fifo" ? "FIFO from wallet history" : r.costSource === "manual" ? "Entered by user" : "Unknown (counted as 0)",
+      r.costSource === "fifo"
+        ? "FIFO from wallet history"
+        : r.costSource === "manual"
+          ? "Entered by user"
+          : r.costSource === "estimate"
+            ? `Estimated: ${r.costNote ?? "market price on arrival"}`
+            : "Unknown (counted as 0)",
       `https://solscan.io/tx/${r.txHash}`,
     ]
       .map(esc)

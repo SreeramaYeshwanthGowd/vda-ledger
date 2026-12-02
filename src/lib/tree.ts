@@ -48,7 +48,8 @@ function lotNode(r: VdaRow, i: number): TreeNode {
   return {
     id: `${r.swapId}:${r.mint}:${i}`,
     level: "lot",
-    label: r.costSource === "unknown" ? "Unknown purchase" : r.costSource === "manual" ? "Your entered cost" : "Bought",
+    label:
+      r.costSource === "unknown" ? "Unknown purchase" : r.costSource === "manual" ? "Your entered cost" : r.costSource === "estimate" ? "Estimated cost" : "Bought",
     mint: r.mint,
     sales: 1,
     amount: r.amount,

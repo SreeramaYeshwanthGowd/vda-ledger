@@ -59,30 +59,33 @@ const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16); // YYYY-
 
 const PARALLEL_WINDOWS = 8; // well inside the 500 requests/minute limit
 
-/** All trades for a wallet between two dates: 30-day windows fetched in parallel, cursor pages in order. */
-export async function walletTrades(address: string, from: Date, to: Date): Promise<WalletTrade[]> {
+/**
+ * Walk a wallet endpoint that allows at most 30 days per request: windows fetched in
+ * parallel, cursor pages within each window in order.
+ */
+async function walletWindows<T>(path: string, extra: Record<string, string>, from: Date, to: Date): Promise<T[]> {
   const now = Date.now();
   const windows: [number, number][] = [];
   for (let s = from.getTime(); s <= to.getTime(); s += WINDOW_DAYS * DAY_MS) {
     windows.push([s, Math.min(s + WINDOW_DAYS * DAY_MS - 60_000, to.getTime())]);
   }
 
-  async function fetchWindow([s, e]: [number, number]): Promise<WalletTrade[]> {
+  async function fetchWindow([s, e]: [number, number]): Promise<T[]> {
     // Closed windows never change, so they can be cached for a day; the current one for a minute.
     const ttl = e < now - DAY_MS ? DAY_MS : 60_000;
-    const rows: WalletTrade[] = [];
+    const rows: T[] = [];
     let cursor: string | null = null;
     do {
-      const q = new URLSearchParams({ from: minute(s), to: minute(e), per_page: "300", include_anomalous: "true" });
+      const q = new URLSearchParams({ from: minute(s), to: minute(e), per_page: "300", ...extra });
       if (cursor) q.set("cursor", cursor);
-      const page: Page<WalletTrade> = await cg(`/onchain/networks/solana/wallets/${address}/trades?${q}`, ttl);
+      const page: Page<T> = await cg(`${path}?${q}`, ttl);
       rows.push(...page.data);
       cursor = page.meta?.next_cursor ?? null;
     } while (cursor);
     return rows;
   }
 
-  const results: WalletTrade[][] = new Array(windows.length);
+  const results: T[][] = new Array(windows.length);
   let next = 0;
   const worker = async () => {
     while (next < windows.length) {
@@ -92,6 +95,47 @@ export async function walletTrades(address: string, from: Date, to: Date): Promi
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_WINDOWS, windows.length) }, worker));
   return results.flat();
+}
+
+/** All trades for a wallet between two dates. */
+export function walletTrades(address: string, from: Date, to: Date): Promise<WalletTrade[]> {
+  return walletWindows<WalletTrade>(`/onchain/networks/solana/wallets/${address}/trades`, { include_anomalous: "true" }, from, to);
+}
+
+export interface WalletTransfer {
+  attributes: { tx_hash: string; token_address: string; amount: string | null; block_timestamp: string; direction: "in" | "out" };
+}
+
+/** Tokens sent into a wallet (SPL tokens only; Coingecko does not list native SOL transfers yet). */
+export function walletTransfersIn(address: string, from: Date, to: Date): Promise<WalletTransfer[]> {
+  return walletWindows<WalletTransfer>(`/onchain/networks/solana/wallets/${address}/transfers`, { direction: "in" }, from, to);
+}
+
+/** Daily price of a listed coin in INR (e.g. "solana", "usd-coin", "tether"). */
+export async function coinInrSeries(coinId: string, from: Date, to: Date): Promise<RateSeries> {
+  const q = new URLSearchParams({
+    vs_currency: "inr",
+    from: String(Math.floor(from.getTime() / 1000) - 3 * 86_400),
+    to: String(Math.floor(to.getTime() / 1000)),
+    interval: "daily",
+  });
+  const res = await cg<{ prices: [number, number][] }>(`/coins/${coinId}/market_chart/range?${q}`, 6 * 3600 * 1000);
+  return res.prices.filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
+}
+
+/** USD price of a Solana token on a day, from its onchain daily candles (close). Null if it had no market. */
+export async function tokenUsdOn(mint: string, day: Date): Promise<number | null> {
+  const before = Math.floor(day.getTime() / 1000) + 86_400;
+  try {
+    const res = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
+      `/onchain/networks/solana/tokens/${mint}/ohlcv/day?before_timestamp=${before}&limit=1&currency=usd`,
+      DAY_MS,
+    );
+    const close = res.data?.attributes?.ohlcv_list?.[0]?.[4];
+    return close && close > 0 ? close : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Token symbols for Solana mints, 30 per request. */
@@ -114,13 +158,6 @@ export async function tokenSymbols(mints: string[]): Promise<Map<string, string>
 }
 
 /** USD to INR over a period, using Coingecko's USDC price in rupees. */
-export async function usdInrRates(from: Date, to: Date): Promise<RateSeries> {
-  const q = new URLSearchParams({
-    vs_currency: "inr",
-    from: String(Math.floor(from.getTime() / 1000) - 3 * 86_400),
-    to: String(Math.floor(to.getTime() / 1000)),
-    interval: "daily",
-  });
-  const res = await cg<{ prices: [number, number][] }>(`/coins/usd-coin/market_chart/range?${q}`, 6 * 3600 * 1000);
-  return res.prices.filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
+export function usdInrRates(from: Date, to: Date): Promise<RateSeries> {
+  return coinInrSeries("usd-coin", from, to);
 }

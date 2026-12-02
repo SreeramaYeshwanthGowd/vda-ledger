@@ -15,7 +15,8 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
-import { computeReport, fyOf, toScheduleVdaCsv, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { computeReport, fyOf, istDate, toScheduleVdaCsv, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { basisText, type Estimate } from "@/lib/estimate";
 import { fyOptions, shortAddr } from "@/lib/format";
 import { connect, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { proofMessage, sha256Hex, type Proof } from "@/lib/proof";
@@ -33,6 +34,14 @@ interface ApiData {
 }
 
 type Connected = { wallet: SolWallet; address: string; account: Awaited<ReturnType<typeof connect>>["account"] };
+
+/** A purchase price the user typed, or one estimated for them. */
+export interface CostEntry {
+  inr: number;
+  kind: "user" | "estimate";
+  acquiredOn?: string;
+  note?: string;
+}
 
 /** Public wallets with real swap histories, so anyone (judges included) can try it without a wallet. */
 const SAMPLES = [
@@ -56,11 +65,15 @@ export default function ReportApp() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
-  const [costs, setCosts] = useState<Record<string, number>>({});
+  const [costs, setCosts] = useState<Record<string, CostEntry>>({});
+  const [estimating, setEstimating] = useState(false);
   const [signed, setSigned] = useState<{ report: TaxReport; proof: Proof } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
-    () => Object.entries(costs).filter(([, v]) => v > 0).map(([mint, inrPerToken]) => ({ mint, inrPerToken })),
+    () =>
+      Object.entries(costs)
+        .filter(([, c]) => c.inr > 0)
+        .map(([mint, c]) => ({ mint, inrPerToken: c.inr, kind: c.kind, acquiredOn: c.acquiredOn, note: c.note })),
     [costs],
   );
   const report = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
@@ -96,6 +109,34 @@ export default function ReportApp() {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  /** Fill missing purchase prices with the market price when each token arrived (see src/lib/estimate.ts). */
+  async function onEstimate() {
+    if (!data || !report) return;
+    const mints = report.unknownCost.filter((u) => u.source !== "manual").map((u) => u.mint).slice(0, 25);
+    if (!mints.length) return;
+    setEstimating(true);
+    setError("");
+    try {
+      const q = new URLSearchParams({ wallets: data.wallets.join(","), mints: mints.join(","), from: data.from, to: data.to });
+      const res = await fetch(`/api/estimate?${q}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+      setCosts((prev) => {
+        const next = { ...prev };
+        for (const e of body.estimates as Estimate[]) {
+          if (e.inrPerToken === null || next[e.mint]?.kind === "user") continue;
+          const day = istDate(e.at);
+          next[e.mint] = { inr: e.inrPerToken, kind: "estimate", acquiredOn: day, note: basisText(e.basis, day) };
+        }
+        return next;
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not estimate prices.");
+    } finally {
+      setEstimating(false);
     }
   }
 
@@ -229,7 +270,9 @@ export default function ReportApp() {
             warnings={data.warnings}
             coveredTo={data.to}
             costs={costs}
-            onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: v }))}
+            onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
+            onEstimate={onEstimate}
+            estimating={estimating}
             canSign={canSign}
             signerName={connected?.wallet.name}
             onSign={onSign}

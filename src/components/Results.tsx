@@ -17,14 +17,17 @@ import { advanceTaxSchedule, fyOf, toScheduleVdaCsv, type TaxReport } from "@/li
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
+import type { CostEntry } from "./ReportApp";
 
 interface Props {
   report: TaxReport;
   wallets: string[];
   warnings: string[];
   coveredTo: string;
-  costs: Record<string, number>;
+  costs: Record<string, CostEntry>;
   onCost: (mint: string, value: number) => void;
+  onEstimate: () => void;
+  estimating: boolean;
   canSign: boolean;
   signerName?: string;
   onSign: () => void;
@@ -87,14 +90,16 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 
 const TOKENS_SHOWN = 25;
 
-export default function Results({ report, wallets, warnings, coveredTo, costs, onCost, canSign, signerName, onSign, proof }: Props) {
+export default function Results({ report, wallets, warnings, coveredTo, costs, onCost, onEstimate, estimating, canSign, signerName, onSign, proof }: Props) {
   const t = report.totals;
   const isCurrentYear = fyOf(new Date()) === report.fy;
   const today = new Date().toISOString().slice(0, 10);
   // Advance tax applies once the year's total tax reaches ₹10,000.
   const nextInstalment = isCurrentYear && t.totalTaxInr >= 10_000 ? advanceTaxSchedule(report.fy, t.totalTaxInr).find((i) => i.due >= today) : undefined;
   const assumedTax = t.incomeFromUnknownCostInr * 0.3 * 1.04;
-  const confirmedTax = Math.max(0, t.totalTaxInr - assumedTax);
+  const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
+  const confirmedTax = Math.max(0, t.totalTaxInr - assumedTax - estimatedTax);
+  const stillUnknown = report.unknownCost.filter((u) => u.source === "unknown").length;
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
 
   const [showAllUnknown, setShowAllUnknown] = useState(false);
@@ -118,11 +123,12 @@ export default function Results({ report, wallets, warnings, coveredTo, costs, o
                 <Text type="large" color="secondary">
                   That is 30% of {inr(t.incomeInr)} in taxable gains, plus 4% cess of {inr(t.cessInr)}.
                 </Text>
-                {assumedTax >= 1 && (
-                  <Text color="secondary">
-                    {inr(confirmedTax)} of it is certain. The other {inr(assumedTax)} comes from tokens whose purchase price we don&apos;t know, counted as free.
-                    Add what you paid below and it will drop.
-                  </Text>
+                {(assumedTax >= 1 || estimatedTax >= 1) && (
+                  <HStack gap={2} wrap="wrap">
+                    <Badge variant="success" label={`${inr(confirmedTax)} certain`} />
+                    {estimatedTax >= 1 && <Badge variant="info" label={`${inr(estimatedTax)} from estimated purchase prices`} />}
+                    {assumedTax >= 1 && <Badge variant="warning" label={`${inr(assumedTax)} from tokens counted as free`} />}
+                  </HStack>
                 )}
               </VStack>
             ) : (
@@ -159,33 +165,60 @@ export default function Results({ report, wallets, warnings, coveredTo, costs, o
 
         {report.unknownCost.length > 0 && (
           <Banner
-            status="warning"
-            title={`We don't know what you paid for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`}
-            description="They were bought before the history we read, or on an exchange and sent here. Until you add a price we count them as free (₹0 cost): safe, but it makes your tax higher. Enter what you paid per token and everything updates. Biggest first."
+            status={stillUnknown > 0 ? "warning" : "info"}
+            title={
+              stillUnknown > 0
+                ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
+                : `Purchase prices filled in for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
+            }
+            description={
+              stillUnknown > 0
+                ? "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts. Until they have a price they count as free (₹0 cost), which makes your tax higher. Let us estimate from the market price when each one arrived, or type what you really paid."
+                : "Each estimate is the market price when the token arrived in your wallet. If you know what you really paid, type it in: it replaces the estimate."
+            }
             collapsible={{ defaultIsOpen: true }}
           >
-            <VStack gap={3} padding={4}>
-              {unknownShown.map((u) => (
-                <HStack key={u.mint} gap={4} vAlign="end" wrap="wrap">
-                  <VStack gap={0.5} width={260}>
-                    <Text weight="semibold">{u.symbol}</Text>
-                    <Text type="supporting" color="secondary">
-                      {qty(u.amount)} sold for {inr(u.considerationInr)}
-                    </Text>
-                  </VStack>
-                  <NumberInput
-                    label={`What you paid per ${u.symbol}`}
-                    value={costs[u.mint] ?? null}
-                    onChange={(v) => onCost(u.mint, v ?? 0)}
-                    min={0}
-                    step={null}
-                    units="₹"
-                    placeholder="0"
-                    width={220}
-                    hasClear
-                  />
+            <VStack gap={4} padding={4}>
+              {stillUnknown > 0 && (
+                <HStack gap={3} vAlign="center" wrap="wrap">
+                  <Button variant="primary" label="Estimate from market prices" isLoading={estimating} onClick={onEstimate} />
+                  <Text type="supporting" color="secondary">
+                    Uses Coingecko&apos;s record of when each token arrived in your wallet, and its price that day. Busy wallets take up to a minute.
+                  </Text>
                 </HStack>
-              ))}
+              )}
+              {unknownShown.map((u) => {
+                const c = costs[u.mint];
+                return (
+                  <HStack key={u.mint} gap={4} vAlign="end" wrap="wrap">
+                    <VStack gap={0.5} width={260}>
+                      <Text weight="semibold">{u.symbol}</Text>
+                      <Text type="supporting" color="secondary">
+                        {qty(u.amount)} sold for {inr(u.considerationInr)}
+                      </Text>
+                    </VStack>
+                    <VStack gap={1}>
+                      <NumberInput
+                        label={`What you paid per ${u.symbol}`}
+                        value={c?.inr ?? null}
+                        onChange={(v) => onCost(u.mint, v ?? 0)}
+                        min={0}
+                        step={null}
+                        units="₹"
+                        placeholder="0"
+                        width={220}
+                        hasClear
+                        formatValue={(v) => (v >= 1 ? v.toFixed(2) : v.toPrecision(4))}
+                      />
+                      {c?.kind === "estimate" && c.note && (
+                        <Text type="supporting" color="secondary">
+                          Estimate: {c.note}
+                        </Text>
+                      )}
+                    </VStack>
+                  </HStack>
+                );
+              })}
               {report.unknownCost.length > 5 && (
                 <HStack>
                   <Button

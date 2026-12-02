@@ -90,11 +90,18 @@ describe("computeReport", () => {
     const swaps = [swap("2025-08-01T00:00:00Z", [BONK, 1000, 0.1], [USDC, 100, 1])];
     const r = computeReport(swaps, flat, "2025-26");
     expect(r.rows[0]).toMatchObject({ costSource: "unknown", costInr: 0, incomeInr: 8000, acquiredOn: null });
-    expect(r.unknownCost).toEqual([{ mint: "BONK", symbol: "BONK", amount: 1000, considerationInr: 8000 }]);
+    expect(r.unknownCost).toEqual([{ mint: "BONK", symbol: "BONK", amount: 1000, considerationInr: 8000, source: "unknown" }]);
+    expect(r.totals.incomeFromUnknownCostInr).toBe(8000);
 
     const fixed = computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 5, acquiredOn: "2024-11-01" }]);
     expect(fixed.rows[0]).toMatchObject({ costSource: "manual", costInr: 5000, incomeInr: 3000, acquiredOn: "2024-11-01" });
-    expect(fixed.unknownCost).toEqual([]);
+    expect(fixed.unknownCost[0].source).toBe("manual");
+    expect(fixed.totals.incomeFromUnknownCostInr).toBe(0);
+
+    const est = computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 6, acquiredOn: "2025-05-01", kind: "estimate", note: "market price on 2025-05-01" }]);
+    expect(est.rows[0]).toMatchObject({ costSource: "estimate", costInr: 6000, incomeInr: 2000, acquiredOn: "2025-05-01" });
+    expect(est.totals.incomeFromEstimatedCostInr).toBe(2000);
+    expect(toScheduleVdaCsv(est)).toContain("Estimated: market price on 2025-05-01");
   });
 
   it("taxes a stablecoin gain caused by the rupee falling", () => {
