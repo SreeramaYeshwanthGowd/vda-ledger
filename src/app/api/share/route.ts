@@ -1,4 +1,5 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
+import { recordShare } from "@/lib/stats";
 import { signedQuery } from "@/lib/actions";
 import { inr } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest) {
       t.totalTaxInr > 0
         ? `My Solana trades for FY ${fy}: about ${inr(t.totalTaxInr)} in tax under India's 30% rule, from ${report.swapsInYear} swaps. Check yours:`
         : `My Solana trades for FY ${fy}: no tax due on ${report.swapsInYear} swaps. Check yours:`;
+    after(() => recordShare({ wallet, fy, taxInr: Math.round(t.totalTaxInr), url }));
     return Response.json({ url, text });
   } catch (e) {
     console.error(e);

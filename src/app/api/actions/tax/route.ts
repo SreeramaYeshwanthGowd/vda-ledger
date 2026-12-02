@@ -1,4 +1,5 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
+import { recordReport } from "@/lib/stats";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
 import { CoingeckoError } from "@/lib/coingecko";
 import { fyOptions, inr } from "@/lib/format";
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const { report, estimated, failedMints } = await buildReport([account], fy);
+    after(() => recordReport("blink", [account]));
     const t = report.totals;
     const open = { type: "external-link" as const, label: "See every swap and download for ITR", href: `/api/actions/tax/open?fy=${fy}` };
     const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;

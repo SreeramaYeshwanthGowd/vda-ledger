@@ -5,6 +5,7 @@ import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyOf } from "@/lib/tax";
 import { esc, tg, webhookSecret, type Update } from "@/lib/telegram";
+import { recordReport } from "@/lib/stats";
 
 export const maxDuration = 60;
 
@@ -65,6 +66,7 @@ async function reply(chatId: number, text: string, origin: string, isPrivate: bo
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });
 
   const { report, failedMints } = await buildReport([address], fy);
+  await recordReport("telegram", [address], chatId);
   const t = report.totals;
   const result = { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear };
   const full = `${origin}/?${new URLSearchParams({ wallet: address, fy })}`;

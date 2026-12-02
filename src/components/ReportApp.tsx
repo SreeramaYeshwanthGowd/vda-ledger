@@ -19,6 +19,7 @@ import { computeReport, estimateInputs, fyOf, withoutSwapTransfers, toEfilingCsv
 import { fyOptions, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
+import { SAMPLES } from "@/lib/samples";
 import { proofMessage, sha256Hex, type Proof, type Signer } from "@/lib/proof";
 import Results from "./Results";
 import OpenInWallet from "./OpenInWallet";
@@ -44,11 +45,6 @@ export interface CostEntry {
   note?: string;
 }
 
-/** Public wallets with real swap histories, so anyone (judges included) can try it without a wallet. */
-const SAMPLES = [
-  { label: "Try a casual trader", address: "BhBRmCozjt62kQhuKEn8cKKhdN3MrYbR6GJkXN4Seodv" },
-  { label: "Try a busy memecoin trader", address: "H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC" },
-];
 
 // Today's financial year, read on the client only (the page is prerendered at build time).
 const noop = () => () => {};
@@ -224,6 +220,8 @@ export default function ReportApp() {
       const memo = anchorMemo(report.fy, await sha256Hex(toEfilingCsv(report)));
       const sig = await sendMemo(payer.wallet, payer.account, memo);
       setSigning({ ...current, anchorTx: sig });
+      // List it on /stats. The server reads it back from Solana before listing it; failure here doesn't matter.
+      void fetch("/api/stats/proof", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signature: sig }) }).catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "The transaction was not sent.");
     } finally {

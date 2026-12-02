@@ -1,4 +1,5 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
+import { recordReport } from "@/lib/stats";
 import { CoingeckoError } from "@/lib/coingecko";
 import { rateLimited } from "@/lib/ratelimit";
 import { isAddress, loadReportData, MAX_WALLETS } from "@/lib/report-data";
@@ -25,7 +26,9 @@ export async function GET(req: NextRequest) {
   if (rateLimited(req, "report")) return Response.json({ error: "Too many reports from this network. Try again in an hour." }, { status: 429 });
 
   try {
-    return Response.json(await loadReportData(wallets, fy, historyYears));
+    const data = await loadReportData(wallets, fy, historyYears);
+    after(() => recordReport("web", wallets));
+    return Response.json(data);
   } catch (e) {
     const status = e instanceof CoingeckoError ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(e);
