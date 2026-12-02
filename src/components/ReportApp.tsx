@@ -68,6 +68,8 @@ export default function ReportApp() {
   const [data, setData] = useState<ApiData | null>(null);
   const [costs, setCosts] = useState<Record<string, CostEntry>>({});
   const [estimating, setEstimating] = useState(false);
+  // Tokens already sent for estimating; ones with no market price stay unknown instead of being retried.
+  const [tried, setTried] = useState<Set<string>>(new Set());
   const [signed, setSigned] = useState<{ report: TaxReport; proof: Proof } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
@@ -99,6 +101,7 @@ export default function ReportApp() {
     setError("");
     setData(null);
     setCosts({});
+    setTried(new Set());
     try {
       const q = new URLSearchParams({ wallets: wallets.join(","), fy, history });
       const res = await fetch(`/api/report?${q}`);
@@ -116,7 +119,8 @@ export default function ReportApp() {
   /** Fill missing purchase prices with the market price when each token arrived (see src/lib/estimate.ts). */
   async function onEstimate() {
     if (!data || !report) return;
-    const mints = report.unknownCost.filter((u) => u.source !== "manual").map((u) => u.mint).slice(0, 25);
+    // The biggest still-unpriced tokens first; each click works through the next 25.
+    const mints = report.unknownCost.filter((u) => u.source === "unknown" && !tried.has(u.mint)).map((u) => u.mint).slice(0, 25);
     if (!mints.length) return;
     setEstimating(true);
     setError("");
@@ -125,6 +129,7 @@ export default function ReportApp() {
       const res = await fetch(`/api/estimate?${q}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+      setTried((prev) => new Set([...prev, ...mints]));
       setCosts((prev) => {
         const next = { ...prev };
         for (const e of body.estimates as Estimate[]) {
@@ -176,7 +181,7 @@ export default function ReportApp() {
   return (
     <VStack gap={8}>
       {/* Form-two-column: the context on one flank, the form opposite. */}
-      <Grid columns={{ minWidth: 380 }} gap={10} align="start" className="print:hidden">
+      <Grid columns={{ minWidth: 380, repeat: "fit" }} gap={10} align="start" className="print:hidden">
         <VStack gap={4}>
           <Badge variant="orange" label="For crypto users in India" />
           <Heading level={1} type="display-2" textWrap="balance">
@@ -291,6 +296,7 @@ export default function ReportApp() {
             onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
             onEstimate={onEstimate}
             estimating={estimating}
+            canEstimate={report.unknownCost.some((u) => u.source === "unknown" && !tried.has(u.mint))}
             canSign={canSign}
             signerName={connected?.wallet.name}
             onSign={onSign}

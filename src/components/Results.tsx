@@ -28,6 +28,8 @@ interface Props {
   onCost: (mint: string, value: number) => void;
   onEstimate: () => void;
   estimating: boolean;
+  /** false once every unknown token has been tried (the rest had no market price) */
+  canEstimate: boolean;
   canSign: boolean;
   signerName?: string;
   onSign: () => void;
@@ -104,6 +106,7 @@ export default function Results({
   onCost,
   onEstimate,
   estimating,
+  canEstimate,
   canSign,
   signerName,
   onSign,
@@ -164,7 +167,7 @@ export default function Results({
                 </Text>
               </VStack>
             )}
-            <Grid columns={{ minWidth: 170 }} gap={3}>
+            <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
               <Tile label="Tax to pay (30% + cess)" value={inr(t.totalTaxInr)} tone="accent" />
               <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
               <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
@@ -201,7 +204,7 @@ export default function Results({
             collapsible={{ defaultIsOpen: true }}
           >
             <VStack gap={4} padding={4}>
-              {stillUnknown > 0 && (
+              {stillUnknown > 0 && canEstimate && (
                 <HStack gap={3} vAlign="center" wrap="wrap">
                   <Button variant="primary" label="Estimate from market prices" isLoading={estimating} onClick={onEstimate} />
                   <Text type="supporting" color="secondary">
@@ -313,7 +316,7 @@ export default function Results({
         title="Your Schedule VDA"
         hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${report.rows.length} lines, one per sale and the purchase it's matched to.`}
       >
-        <Grid columns={{ minWidth: 340 }} gap={4}>
+        <Grid columns={{ minWidth: 340, repeat: "fit" }} gap={4}>
           <Card padding={5}>
             <VStack gap={3}>
               <Heading level={3}>Download</Heading>

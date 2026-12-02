@@ -12,14 +12,21 @@ VDA Ledger does it in seconds, in plain language. The page zooms in the way a [C
 
 | Level | Shows | For |
 |---|---|---|
-| 1. Your answer | "You owe about ₹X", how much of it is certain and how much depends on unknown purchase prices, the next advance-tax date, and why losses don't count | Everyone |
+| 1. Your answer | "You owe about ₹X", split into what is certain, what rests on estimated purchase prices and what still counts tokens as free. Also the next advance-tax date, and why losses don't count | Everyone |
 | 2. Where the number comes from | A tree table: each token rolls up its sales; each sale rolls up the purchase lots it used; each sale links to its Solana transaction | The curious, and CAs |
-| 3. Your Schedule VDA | CSV download, print/PDF, and a wallet-signed ownership proof that `/verify` checks | Filing |
+| 3. Your Schedule VDA | An ITR-format CSV (the form's seven columns, DD/MM/YYYY, whole rupees), a detailed CSV for your CA, print/PDF, a wallet-signed proof and an optional on-chain record | Filing |
 
 Other details:
 
-- **Unknown costs, handled honestly:** tokens bought outside the history (for example on an exchange) count as ₹0 cost, the safe assumption, and the headline says how much of the tax comes from that. Type what you paid and everything recalculates.
+- **Missing purchase prices, estimated honestly:** tokens that came in without a visible swap (bought on an exchange and sent in, or held before the history) would otherwise count as free, which inflates the tax. One click estimates each from the market price on the day it arrived in the wallet, using Coingecko's transfer history and price history. Each estimate shows its basis ("market price on 23 Sep 2026, when it arrived"), and typing the real price overrides it. On the busy sample wallet this takes the estimate from ₹10.6 lakh, with everything unknown counted as free, to ₹4.46 lakh.
 - **Try it without a wallet:** two sample buttons load real public wallets.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Start: paste or connect a wallet](docs/screenshots/1-start.jpg) | ![Level 1: the answer, split into certain, estimated and unknown](docs/screenshots/2-answer.jpg) |
+| ![Level 2: token › sale › purchase lot, each sale linked to its transaction](docs/screenshots/3-zoom.jpg) | ![Level 3: ITR-format export and ownership proof](docs/screenshots/4-schedule-vda.jpg) |
 
 ## How Coingecko API is used
 
@@ -30,6 +37,9 @@ Coingecko data drives every number in the report. All calls are made server-side
 | `GET /onchain/networks/solana/wallets/{address}/trades` | Every DEX swap the wallet made, with the USD price of both tokens at execution. Read in 30-day windows, 8 in parallel, with cursor paging, up to 3 years before the chosen year so purchase costs are known. |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token symbols. |
 | `GET /coins/usd-coin/market_chart/range?vs_currency=inr` | The USD to INR rate for each day, used to price every swap in rupees. |
+| `GET /onchain/networks/solana/wallets/{address}/transfers?direction=in` | When each token arrived in the wallet, for estimating missing purchase prices. |
+| `GET /onchain/networks/solana/tokens/{address}/ohlcv/day` | A token's market price on its arrival day. |
+| `GET /coins/{solana,tether}/market_chart/range?vs_currency=inr` | SOL and USDT prices in rupees on a given day. |
 
 Raw trades are cleaned before any tax is worked out (`src/lib/normalize.ts`):
 
@@ -43,7 +53,8 @@ Data is credited with "Data by Coingecko API" wherever it is shown.
 
 - **Wallet connection** through the Wallet Standard: Phantom, Solflare, Backpack and others are detected automatically. Pasting an address works too, and up to three wallets can be combined, with costs matched across all of them.
 - **Message signing** (`solana:signMessage`): the user signs a message naming the wallet, the financial year and the SHA-256 of the exact Schedule VDA CSV. The `/verify` page checks the ed25519 signature in the browser, so anyone can confirm ownership without trusting this site.
-- **On-chain evidence:** every sale links to its transaction on Solscan, and every token to its mint.
+- **On-chain record** (`solana:signAndSendTransaction`): one click writes `vda-ledger:v1:fy=2026-27:sha256=<hash>` to mainnet in a Memo-program transaction, signed and paid by the wallet (about 0.000005 SOL). `/verify` reads it back through Solana RPC and confirms the signer, the file hash and the block time. That is a timestamped proof the report existed, which a CA or tax officer can check years later.
+- **On-chain evidence:** every sale links to its transaction on Solscan, and every token to its mint. We also checked Coingecko's swap amounts against on-chain balance changes (below).
 
 ## Accuracy benchmark
 
@@ -83,15 +94,17 @@ C4Container
   title VDA Ledger: containers
   Person(user, "User")
   System_Boundary(app, "VDA Ledger (Next.js)") {
-    Container(web, "Browser app", "React 19 + Astryx", "Form, results, tax engine, CSV export, signing, verify")
-    Container(api, "Report API", "Next.js route handler", "Validates wallets, rate-limits, fetches and cleans trades")
+    Container(web, "Browser app", "React 19 + Astryx", "Form, results, tax engine, CSV exports, signing, verify")
+    Container(api, "API routes", "Next.js route handlers", "/api/report, /api/estimate, /api/solana")
   }
   System_Ext(cg, "Coingecko API")
+  System_Ext(rpc, "Solana RPC", "mainnet")
   System_Ext(wallet, "Wallet extension", "Wallet Standard")
   Rel(user, web, "Uses", "HTTPS")
-  Rel(web, api, "GET /api/report", "JSON")
-  Rel(api, cg, "trades, tokens/multi, market_chart/range", "HTTPS + API key")
-  Rel(web, wallet, "connect, signMessage")
+  Rel(web, api, "report, estimate, blockhash, read tx", "JSON")
+  Rel(api, cg, "trades, transfers, OHLCV, market_chart", "HTTPS + API key")
+  Rel(api, rpc, "getLatestBlockhash, getTransaction")
+  Rel(web, wallet, "connect, signMessage, signAndSendTransaction (memo)")
 ```
 
 ### Level 3: Components
@@ -156,14 +169,18 @@ src/lib/tax.ts         Tax engine: FIFO, INR pricing, 30% + cess, Schedule VDA C
 src/lib/normalize.ts   Coingecko trades -> swaps: de-dup, net per transaction, price check (unit-tested)
 src/lib/tree.ts        Token > sale > lot tree for the results table (unit-tested)
 src/lib/coingecko.ts   Server-side Coingecko client with parallel windows, paging, retries and caching
+src/lib/estimate.ts    Missing purchase prices: first arrival, else history start (unit-tested)
 src/lib/proof.ts       Ownership proof: message format, SHA-256, ed25519 verification (unit-tested)
-src/lib/wallet.ts      Wallet Standard connect and signMessage
-src/app/api/report     API route: validates input, rate-limits, fetches and cleans data
+src/lib/anchor.ts      On-chain record: memo format and checks (unit-tested)
+src/lib/wallet.ts      Wallet Standard connect, signMessage, memo transaction (unit-tested builder)
+src/app/api/report     Swaps + USD/INR for a wallet: validates input, rate-limits, fetches and cleans data
+src/app/api/estimate   Market price on arrival for tokens with no known cost
+src/app/api/solana     Solana RPC proxy: latest blockhash, read a memo transaction
 src/components         Report form, results (levels 1-3), verify form, app frame, built with Astryx
 ```
 
 UI built with [Astryx](https://github.com/meta/astryx), Meta's open source design system, using its form-two-column, dashboard-scorecard and table-tree patterns.
 
-## Screenshots
+## Demo
 
-_To be added._
+A 3-minute walkthrough script is in [docs/demo-script.md](docs/demo-script.md).

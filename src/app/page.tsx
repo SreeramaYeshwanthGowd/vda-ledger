@@ -44,7 +44,7 @@ export default function Home() {
 
         <VStack gap={4} id="how" className="print:hidden">
           <Heading level={2}>How it works</Heading>
-          <Grid columns={{ minWidth: 260 }} gap={4}>
+          <Grid columns={{ minWidth: 260, repeat: "fit" }} gap={4}>
             {STEPS.map((s) => (
               <Card key={s.n} padding={5}>
                 <VStack gap={2}>
