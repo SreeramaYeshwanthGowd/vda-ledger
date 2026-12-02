@@ -59,6 +59,13 @@ describe("computeReport", () => {
     expect(r.swapsInYear).toBe(1);
   });
 
+  it("matches a sale in one wallet to a purchase made in another wallet of the same person", () => {
+    const buy = { ...swap("2025-01-10T10:00:00Z", [USDC, 100, 1], [BONK, 1_000_000, 0.0001]), wallet: "A" };
+    const sell = { ...swap("2025-06-10T10:00:00Z", [BONK, 1_000_000, 0.0003], [USDC, 300, 1]), wallet: "B" };
+    const row = computeReport([buy, sell], flat, "2025-26").rows.find((x) => x.mint === "BONK")!;
+    expect(row).toMatchObject({ wallet: "B", costSource: "fifo", costInr: 8000, acquiredOn: "2025-01-10" });
+  });
+
   it("does not let a loss reduce a gain", () => {
     const swaps = [
       swap("2025-05-01T00:00:00Z", [USDC, 100, 1], [BONK, 1000, 0.1]),

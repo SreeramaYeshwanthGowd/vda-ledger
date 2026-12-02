@@ -65,6 +65,7 @@ export async function GET(req: NextRequest) {
     );
 
     const wanted = new Set(mints);
+    const own = new Set(wallets);
     const lots: EstimateResponse["lots"] = [];
     let firstMs = first.getTime();
     for (const t of transfers) {
@@ -74,6 +75,8 @@ export async function GET(req: NextRequest) {
       const amount = Number(a.amount ?? 0);
       const s = series[a.token_address];
       if (!wanted.has(a.token_address) || !(amount > 0) || !s) continue;
+      // Moving tokens between your own wallets isn't a purchase: their cost is already in the history.
+      if (a.from_address && own.has(a.from_address)) continue;
       lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
     }
 

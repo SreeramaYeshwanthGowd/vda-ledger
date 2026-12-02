@@ -29,12 +29,13 @@ export interface AnchorCheck {
   reason: string;
 }
 
-/** Does this transaction anchor one of these files, signed by this wallet? Pass [] to skip the file check. */
-export function checkAnchor(tx: AnchorTx, address: string, fileSha256s: string[]): AnchorCheck {
+/** Does this transaction anchor one of these files, signed by one of these wallets? Pass [] to skip the file check. */
+export function checkAnchor(tx: AnchorTx, wallets: string | string[], fileSha256s: string[]): AnchorCheck {
   if (!tx.ok) return { ok: false, reason: "The transaction failed on chain." };
   const parsed = tx.memo ? parseAnchorMemo(tx.memo) : null;
   if (!parsed) return { ok: false, reason: "The transaction has no VDA Ledger memo." };
-  if (!tx.signers.includes(address)) return { ok: false, reason: "The transaction wasn't signed by this wallet." };
+  const owners = typeof wallets === "string" ? [wallets] : wallets;
+  if (!tx.signers.some((s) => owners.includes(s))) return { ok: false, reason: "The transaction wasn't signed by a wallet in this report." };
   if (fileSha256s.length && !fileSha256s.includes(parsed.sha256)) return { ok: false, reason: "The memo names a different file." };
   return { ok: true, reason: "Recorded on Solana by this wallet." };
 }

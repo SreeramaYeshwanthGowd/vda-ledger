@@ -96,7 +96,7 @@ export function walletTrades(address: string, from: Date, to: Date): Promise<Wal
 }
 
 export interface WalletTransfer {
-  attributes: { tx_hash: string; token_address: string; amount: string | null; block_timestamp: string; direction: "in" | "out" };
+  attributes: { tx_hash: string; token_address: string; amount: string | null; block_timestamp: string; direction: "in" | "out"; from_address?: string | null };
 }
 
 /** Tokens sent into a wallet (SPL tokens only; Coingecko does not list native SOL transfers yet). */

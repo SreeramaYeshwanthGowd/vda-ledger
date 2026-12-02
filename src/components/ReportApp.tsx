@@ -19,7 +19,7 @@ import { computeReport, fyOf, toEfilingCsv, toScheduleVdaCsv, type Estimates, ty
 import { fyOptions, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
-import { proofMessage, sha256Hex, type Proof } from "@/lib/proof";
+import { proofMessage, sha256Hex, type Proof, type Signer } from "@/lib/proof";
 import Results from "./Results";
 
 interface ApiData {
@@ -57,7 +57,9 @@ export default function ReportApp() {
   const available = useSolanaWallets();
   const currentFy = useCurrentFy();
   const years = currentFy ? fyOptions(currentFy, 3) : [];
-  const [connected, setConnected] = useState<Connected | null>(null);
+  // Accounts connected so far. Wallets share one account at a time, so a second account means
+  // switching to it in the extension and connecting again.
+  const [connected, setConnected] = useState<Connected[]>([]);
   const [addresses, setAddresses] = useState<string[]>([""]);
   const [pickedFy, setFy] = useState("");
   const fy = pickedFy || currentFy;
@@ -70,7 +72,8 @@ export default function ReportApp() {
   const [estimates, setEstimates] = useState<Estimates | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [useEstimates, setUseEstimates] = useState(true);
-  const [signed, setSigned] = useState<{ report: TaxReport; proof: Proof } | null>(null);
+  // Every wallet in the report signs the same message; the proof is ready once they all have.
+  const [signing, setSigning] = useState<{ report: TaxReport; message: string; signers: Signer[]; anchorTx?: string } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
     () =>
@@ -86,14 +89,29 @@ export default function ReportApp() {
   // The strictest figure: every token with no known purchase counted as free. An upper bound.
   const strictReport = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
   // A signature covers one exact report; any change to the numbers drops it.
-  const proof = signed && signed.report === report ? signed.proof : null;
+  const current = signing && signing.report === report ? signing : null;
+  const reportWallets = data?.wallets ?? [];
+  const signers = reportWallets.map((a) => current?.signers.find((s) => s.address === a)).filter((s): s is Signer => !!s);
+  const proof: Proof | null =
+    current && reportWallets.length > 0 && signers.length === reportWallets.length
+      ? { message: current.message, ...signers[0], ...(signers.length > 1 ? { signers } : {}), ...(current.anchorTx ? { anchorTx: current.anchorTx } : {}) }
+      : null;
+  const signStatus = reportWallets.map((address) => ({
+    address,
+    signed: signers.some((s) => s.address === address),
+    walletName: connected.find((c) => c.address === address)?.wallet.name,
+  }));
 
   async function onConnect(w: SolWallet) {
     setError("");
     try {
       const c = await connect(w);
-      setConnected({ wallet: w, ...c });
-      setAddresses((prev) => (prev.includes(c.address) ? prev : [c.address, ...prev.filter(Boolean)].slice(0, 3)));
+      setConnected((prev) => [...prev.filter((x) => x.address !== c.address), { wallet: w, ...c }]);
+      setAddresses((prev) => {
+        if (prev.includes(c.address)) return prev;
+        const filled = prev.filter(Boolean);
+        return filled.length < 3 ? [...filled, c.address] : prev;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not connect the wallet.");
     }
@@ -145,37 +163,41 @@ export default function ReportApp() {
     }
   }
 
-  async function onSign() {
-    if (!connected || !report) return;
+  async function onSign(address: string) {
+    const c = connected.find((x) => x.address === address);
+    if (!c || !report || !data) return;
     setError("");
     try {
-      const hashes = [await sha256Hex(toEfilingCsv(report)), await sha256Hex(toScheduleVdaCsv(report))];
-      const message = proofMessage(connected.address, report.fy, hashes, new Date());
-      const sig = await signMessage(connected.wallet, connected.account, message);
-      setSigned({ report, proof: { message, address: connected.address, signature: bs58.encode(sig) } });
+      let message = current?.message;
+      if (!message) {
+        const hashes = [await sha256Hex(toEfilingCsv(report)), await sha256Hex(toScheduleVdaCsv(report))];
+        message = proofMessage(data.wallets, report.fy, hashes, new Date());
+      }
+      const sig = await signMessage(c.wallet, c.account, message);
+      const signer = { address, signature: bs58.encode(sig) };
+      setSigning({ report, message, signers: [...(current?.signers ?? []).filter((s) => s.address !== address), signer] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Signing was cancelled.");
     }
   }
 
+  // The memo is paid for by one of the report's wallets; any of them proves the same thing.
+  const payer = connected.find((c) => reportWallets.includes(c.address) && canSendTransactions(c.wallet));
   const [anchoring, setAnchoring] = useState(false);
   async function onAnchor() {
-    if (!connected || !report || !proof) return;
+    if (!payer || !report || !proof || !current) return;
     setAnchoring(true);
     setError("");
     try {
       const memo = anchorMemo(report.fy, await sha256Hex(toEfilingCsv(report)));
-      const sig = await sendMemo(connected.wallet, connected.account, memo);
-      setSigned({ report, proof: { ...proof, anchorTx: sig } });
+      const sig = await sendMemo(payer.wallet, payer.account, memo);
+      setSigning({ ...current, anchorTx: sig });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The transaction was not sent.");
     } finally {
       setAnchoring(false);
     }
   }
-
-  const canSign = !!connected && !!data?.wallets.includes(connected.address);
-  const canAnchor = canSign && !!connected && canSendTransactions(connected.wallet);
 
   return (
     <VStack gap={8}>
@@ -203,18 +225,26 @@ export default function ReportApp() {
             <VStack gap={3}>
               <Text type="label">1. Your Solana wallet</Text>
               {available.length > 0 ? (
-                <HStack gap={2} wrap="wrap">
-                  {available.map((w) => (
-                    <Button
-                      key={w.name}
-                      variant="secondary"
-                      label={connected?.wallet.name === w.name ? `Connected: ${shortAddr(connected.address)}` : `Connect ${w.name}`}
-                      // eslint-disable-next-line @next/next/no-img-element
-                      icon={<img src={w.icon} alt="" width={16} height={16} />}
-                      onClick={() => onConnect(w)}
-                    />
-                  ))}
-                </HStack>
+                <VStack gap={2}>
+                  <HStack gap={2} wrap="wrap">
+                    {available.map((w) => (
+                      <Button
+                        key={w.name}
+                        variant="secondary"
+                        label={connected.some((c) => c.wallet.name === w.name) ? `Connect another ${w.name} account` : `Connect ${w.name}`}
+                        // eslint-disable-next-line @next/next/no-img-element
+                        icon={<img src={w.icon} alt="" width={16} height={16} />}
+                        onClick={() => onConnect(w)}
+                      />
+                    ))}
+                  </HStack>
+                  {connected.length > 0 && (
+                    <Text type="supporting" color="secondary">
+                      Connected: {connected.map((c) => shortAddr(c.address)).join(", ")}. Trade from more than one wallet, or with a trading bot? Switch account in
+                      your wallet and connect again: purchases in one wallet are matched to sales in another.
+                    </Text>
+                  )}
+                </VStack>
               ) : (
                 <Text type="supporting" color="secondary">
                   No wallet extension found. Paste your address instead: it works the same, and nothing is signed.
@@ -308,11 +338,10 @@ export default function ReportApp() {
             canUseEstimates={!!estimates}
             onToggleEstimates={() => setUseEstimates((u) => !u)}
             strictTaxInr={strictReport?.totals.totalTaxInr ?? 0}
-            canSign={canSign}
-            signerName={connected?.wallet.name}
-            onSign={onSign}
+            signStatus={signStatus}
+            onSign={(a) => void onSign(a)}
             proof={proof}
-            canAnchor={canAnchor}
+            canAnchor={!!payer}
             anchoring={anchoring}
             onAnchor={onAnchor}
             error={error}

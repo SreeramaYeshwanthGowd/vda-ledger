@@ -9,7 +9,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Text } from "@astryxdesign/core/Text";
-import { hashesInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
+import { checkProof, hashesInMessage, sha256Hex, type Proof } from "@/lib/proof";
 import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
 type Result = { ok: boolean; lines: string[] };
@@ -61,8 +61,11 @@ export default function VerifyForm() {
       return setResult({ ok: false, lines: ["The proof isn't valid JSON."] });
     }
     const lines: string[] = [];
-    const sigOk = verifyProof(p);
-    lines.push(sigOk ? `Signed by the owner of wallet ${p.address}.` : "The signature does not match the wallet and message.");
+    const sig = checkProof(p);
+    const sigOk = sig.ok;
+    if (sigOk) lines.push(sig.signed.length === 1 ? `Signed by the owner of wallet ${sig.signed[0]}.` : `Signed by the owners of all ${sig.signed.length} wallets: ${sig.signed.join(", ")}.`);
+    else if (sig.signed.length) lines.push(`Not every wallet signed. Missing or wrong signature for ${sig.unsigned.join(", ")}.`);
+    else lines.push("The signature does not match the wallet and message.");
     let fileOk = true;
     const covered = hashesInMessage(p.message);
     if (csvFile) {
@@ -79,7 +82,7 @@ export default function VerifyForm() {
         anchorOk = false;
         lines.push(`On-chain record: ${tx.error ?? "could not be read"}.`);
       } else {
-        const check = checkAnchor(tx as AnchorTx, p.address, covered);
+        const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered);
         anchorOk = check.ok;
         const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
         lines.push(check.ok ? `Recorded on Solana on ${when} (slot ${tx.slot}).` : `On-chain record: ${check.reason}`);

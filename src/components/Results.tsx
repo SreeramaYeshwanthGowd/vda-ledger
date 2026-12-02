@@ -35,9 +35,9 @@ interface Props {
   onToggleEstimates: () => void;
   /** tax if every token with no known purchase counted as free: the upper bound */
   strictTaxInr: number;
-  canSign: boolean;
-  signerName?: string;
-  onSign: () => void;
+  /** each wallet in the report: has it signed, and which connected extension can sign for it */
+  signStatus: { address: string; signed: boolean; walletName?: string }[];
+  onSign: (address: string) => void;
   proof: Proof | null;
   canAnchor: boolean;
   anchoring: boolean;
@@ -114,8 +114,7 @@ export default function Results({
   canUseEstimates,
   onToggleEstimates,
   strictTaxInr,
-  canSign,
-  signerName,
+  signStatus,
   onSign,
   proof,
   canAnchor,
@@ -397,17 +396,32 @@ export default function Results({
                 </VStack>
               ) : (
                 <VStack gap={2} className="print:hidden">
-                  <HStack>
-                    <Button
-                      variant="primary"
-                      label={canSign ? `Sign with ${signerName}` : "Connect this wallet above to sign"}
-                      isDisabled={!canSign}
-                      onClick={onSign}
-                    />
-                  </HStack>
-                  {!canSign && (
+                  {signStatus.length > 1 && (
                     <Text type="supporting" color="secondary">
-                      Signing needs the wallet extension (Phantom, Solflare or Backpack) for the address in this report. The report itself works without it.
+                      This report covers {signStatus.length} wallets, so each one signs. Your wallet shows one account at a time: switch to the next account there,
+                      connect it above, then sign.
+                    </Text>
+                  )}
+                  {signStatus.map((s) => (
+                    <HStack key={s.address} gap={2} vAlign="center" wrap="wrap">
+                      {signStatus.length > 1 && <Text hasTabularNumbers>{shortAddr(s.address)}</Text>}
+                      {s.signed ? (
+                        <Badge variant="success" label="Signed" />
+                      ) : (
+                        <Button
+                          variant={signStatus.length > 1 ? "secondary" : "primary"}
+                          size={signStatus.length > 1 ? "sm" : undefined}
+                          label={s.walletName ? `Sign with ${s.walletName}` : "Connect this wallet above to sign"}
+                          isDisabled={!s.walletName}
+                          onClick={() => onSign(s.address)}
+                        />
+                      )}
+                    </HStack>
+                  ))}
+                  {signStatus.some((s) => !s.walletName && !s.signed) && (
+                    <Text type="supporting" color="secondary">
+                      Signing needs the wallet extension (Phantom, Solflare or Backpack) for the {signStatus.length > 1 ? "addresses" : "address"} in this report. The
+                      report itself works without it.
                     </Text>
                   )}
                 </VStack>
