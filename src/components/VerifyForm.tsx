@@ -1,0 +1,88 @@
+"use client";
+
+import { useState } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Card } from "@astryxdesign/core/Card";
+import { Button } from "@astryxdesign/core/Button";
+import { Banner } from "@astryxdesign/core/Banner";
+import { FileInput } from "@astryxdesign/core/FileInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { hashInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
+
+type Result = { ok: boolean; lines: string[] };
+
+const single = (f: File | File[] | null) => (Array.isArray(f) ? (f[0] ?? null) : f);
+
+export default function VerifyForm() {
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [proofText, setProofText] = useState("");
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+
+  async function check() {
+    let p: Proof;
+    try {
+      p = JSON.parse(proofText);
+    } catch {
+      return setResult({ ok: false, lines: ["The proof isn't valid JSON."] });
+    }
+    const lines: string[] = [];
+    const sigOk = verifyProof(p);
+    lines.push(sigOk ? `Signed by the owner of wallet ${p.address}.` : "The signature does not match the wallet and message.");
+    let fileOk = true;
+    if (csvFile) {
+      fileOk = hashInMessage(p.message) === (await sha256Hex(await csvFile.text()));
+      lines.push(fileOk ? `${csvFile.name} is the exact file that was signed.` : `${csvFile.name} is not the file that was signed: it was changed, or it's a different report.`);
+    } else {
+      lines.push("Add the CSV to also check that it wasn't changed after signing.");
+    }
+    setResult({ ok: sigOk && fileOk, lines });
+  }
+
+  return (
+    <Card padding={6}>
+      <VStack gap={5}>
+        <FileInput
+          label="Proof file (.json)"
+          accept=".json,application/json"
+          value={proofFile}
+          onChange={async (f) => {
+            const file = single(f);
+            setProofFile(file);
+            setResult(null);
+            if (file) setProofText(await file.text());
+          }}
+          mode="dropzone"
+        />
+        <TextArea
+          label="Or paste the proof"
+          value={proofText}
+          onChange={(v) => {
+            setProofText(v);
+            setResult(null);
+          }}
+          rows={6}
+          placeholder='{"message": "...", "address": "...", "signature": "..."}'
+        />
+        <FileInput
+          label="Schedule VDA CSV"
+          description="Optional: checks that the file wasn't changed after it was signed."
+          isOptional
+          accept=".csv,text/csv"
+          value={csvFile}
+          onChange={(f) => {
+            setCsvFile(single(f));
+            setResult(null);
+          }}
+        />
+        <HStack>
+          <Button variant="primary" label="Verify" onClick={check} isDisabled={!proofText.trim()} />
+        </HStack>
+        {result && (
+          <Banner status={result.ok ? "success" : "error"} title={result.ok ? "Verified" : "Not verified"} description={result.lines.join(" ")} collapsible={false} />
+        )}
+      </VStack>
+    </Card>
+  );
+}
