@@ -187,14 +187,14 @@ export default function ReportApp() {
             How much tax do you owe on your Solana trades?
           </Heading>
           <Text type="large" color="secondary" textWrap="pretty">
-            Every swap on Solana is a taxable sale in India, even token to token. Connect your wallet: we price each swap in rupees at the moment it happened, apply
-            the 30% rule, and give you the Schedule VDA table your ITR needs.
+            In India, every swap counts as selling a coin, even one token for another, and the profit is taxed. Connect your wallet: we price each swap in rupees at the
+            moment it happened, work out the tax, and fill in the crypto section of your income-tax return for you.
           </Text>
           <HStack gap={2} wrap="wrap">
-            <Badge variant="neutral" label="30% + 4% cess" />
-            <Badge variant="neutral" label="FIFO cost matching" />
-            <Badge variant="neutral" label="Schedule VDA export" />
-            <Badge variant="neutral" label="Wallet-signed proof" />
+            <Badge variant="neutral" label="Flat 30% tax, plus 4%" />
+            <Badge variant="neutral" label="Oldest coins sold first" />
+            <Badge variant="neutral" label="File ready for your return" />
+            <Badge variant="neutral" label="Proof the wallet is yours" />
           </HStack>
         </VStack>
 

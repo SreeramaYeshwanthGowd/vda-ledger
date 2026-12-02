@@ -186,7 +186,7 @@ export default function Results({
               </VStack>
             )}
             <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
-              <Tile label="Tax to pay (30% + cess)" value={inr(t.totalTaxInr)} tone="accent" />
+              <Tile label="Tax to pay (30% + 4%)" value={inr(t.totalTaxInr)} tone="accent" />
               <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
               <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
               <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
@@ -304,7 +304,7 @@ export default function Results({
       <Level
         n={2}
         title="Where the number comes from"
-        hint="Each token rolls up its sales; open a token to see each sale, and a sale to see the purchase lots it used (first in, first out). Every sale links to its Solana transaction."
+        hint="Open a token to see each time you sold it, and open a sale to see which purchases it used up (oldest first). Every sale links to its Solana transaction."
       >
         {fullTree.length ? (
           <Card padding={0}>
@@ -360,7 +360,7 @@ export default function Results({
               <Heading level={3}>Prove the wallet is yours</Heading>
               <Text color="secondary">
                 A wallet address doesn&apos;t say who owns it. Sign a short message (free, moves no funds) and anyone can check on the Verify page that the owner
-                produced this exact file. Then, if you like, record the file&apos;s fingerprint on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
+                produced this exact file. Then, if you like, record the file&apos;s fingerprint (a short code that changes if one character of the file changes) on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
               </Text>
               {proof ? (
                 <VStack gap={2}>
@@ -417,7 +417,7 @@ export default function Results({
           </Card>
         </Grid>
         <Text type="supporting" color="secondary">
-          Covers swaps on Solana DEXes (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades, transfers, staking
+          Covers swaps in Solana trading apps (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades, transfers, staking
           rewards, airdrops, NFT sales and surcharge for very high incomes. Not tax advice; check your return with a chartered accountant.
         </Text>
       </Level>

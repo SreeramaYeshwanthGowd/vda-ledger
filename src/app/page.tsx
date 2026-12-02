@@ -14,7 +14,7 @@ const STEPS = [
   {
     n: "1",
     title: "Read every swap",
-    body: "Coingecko records each DEX trade your wallet made on Solana, with the US dollar price of both tokens at that second. We read up to four years of them.",
+    body: "Coingecko records every trade your wallet made in Solana apps like Jupiter, Raydium or Pump, with the dollar price of both tokens at that second. We read up to four years of them.",
   },
   {
     n: "2",
@@ -24,12 +24,12 @@ const STEPS = [
   {
     n: "3",
     title: "Apply India's rules",
-    body: "Costs are matched first in, first out. Gains are taxed at 30% plus 4% cess. Losses are shown but never subtracted, because the law doesn't allow it.",
+    body: "When you sell, the coins you bought first count as sold first, at what you paid for them. Profit is taxed at 30%, plus a 4% cess on that tax. Losses are shown but never subtracted, because the law doesn't allow it.",
   },
 ];
 
 const RULES = [
-  "Crypto, stablecoins and most tokens are Virtual Digital Assets (VDAs). Selling or swapping one is a transfer, and the gain is taxed at a flat 30%, plus 4% cess.",
+  "The law calls crypto, stablecoins and most tokens Virtual Digital Assets (VDAs). Selling or swapping one counts as a sale, and the profit is taxed at a flat 30%, plus a 4% cess (an extra tax on the tax).",
   "Only what you paid for the token counts as a cost. Fees, including the 1–3% that trading bots and apps add, don't.",
   "A loss can't reduce any other income or gain, and can't be carried forward. A loss-making sale is still listed, with income of ₹0.",
   "Spending USDC counts too: if the rupee falls while you hold it, spending it creates a taxable gain in rupees.",
@@ -71,8 +71,8 @@ export default function Home() {
               ))}
             </VStack>
             <Text type="supporting" color="secondary">
-              Section 115BBH of the Income-tax Act 1961, carried into the Income-tax Act 2025 from 1 April 2026. Indian exchanges deduct 1% TDS on sales; on-chain
-              DEX swaps don&apos;t, so there is no TDS credit here. Check your return with a chartered accountant.
+              Section 115BBH of the Income-tax Act 1961, carried into the Income-tax Act 2025 from 1 April 2026. Indian exchanges hold back 1% of each sale as tax (TDS);
+              swaps in a Solana app don&apos;t, so there is no TDS to claim back here. Check your return with a chartered accountant.
             </Text>
           </VStack>
         </Card>
