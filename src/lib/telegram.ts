@@ -28,6 +28,21 @@ export async function tg<T = unknown>(method: string, body: Record<string, unkno
 /** Escape text for Telegram's HTML parse mode. */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+export const BOT_USERNAME = process.env.TELEGRAM_BOT_USERNAME ?? "vdaledger_bot";
+
+/** The bot's own user id: the part of the token before the colon. */
+export const botId = () => Number(token().split(":")[0]) || 0;
+
+export interface Message {
+  message_id: number;
+  chat: { id: number; type: string };
+  /** who sent it; in a group, a different person from the chat */
+  from?: { id: number };
+  text?: string;
+  /** set when people (or this bot) are added to a group */
+  new_chat_members?: { id: number }[];
+}
+
 export interface Update {
-  message?: { message_id: number; chat: { id: number; type: string }; text?: string };
+  message?: Message;
 }

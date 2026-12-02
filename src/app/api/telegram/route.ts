@@ -4,10 +4,17 @@ import { inr, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyOf } from "@/lib/tax";
-import { esc, tg, webhookSecret, type Update } from "@/lib/telegram";
+import { BOT_USERNAME, botId, esc, tg, webhookSecret, type Message, type Update } from "@/lib/telegram";
 import { readStats, recordReport } from "@/lib/stats";
 
 export const maxDuration = 60;
+
+const BOT_LINK = `https://t.me/${BOT_USERNAME}`;
+
+// Buttons that let one user bring the next: forward the bot to a friend, or add it to a group.
+const FRIEND_TEXT = "Every Solana swap is a taxable sale in India. This bot works out your tax from a wallet address, read-only:";
+const shareWithFriend = { text: "Send to a friend who trades", url: `https://t.me/share/url?${new URLSearchParams({ url: BOT_LINK, text: FRIEND_TEXT })}` };
+const addToGroup = { text: "Add me to a group", url: `${BOT_LINK}?startgroup=true` };
 
 const HELP = [
   "<b>How much tax do you owe on your Solana trades?</b>",
@@ -15,9 +22,17 @@ const HELP = [
   "Send me a Solana wallet address and I'll work out the tax on its swaps for this financial year: every swap priced in rupees at the moment it happened, India's 30% rule, losses not set off.",
   "",
   "For another year, add it after the address, e.g. <code>&lt;address&gt; 2025-26</code>.",
+  "In a group, use <code>/tax &lt;address&gt;</code>.",
   "Read-only: nothing is signed and no funds move. Not tax advice.",
   "",
   "/stats shows how many people use VDA Ledger.",
+].join("\n");
+
+const GROUP_HELLO = [
+  "<b>Hi! I work out Indian crypto tax on Solana swaps.</b>",
+  "",
+  "Anyone here can type <code>/tax &lt;wallet address&gt;</code> and I'll reply with the tax for this financial year: every swap priced in rupees, India's 30% rule, and a link to the file for the ITR.",
+  "Read-only, nothing to sign. Not tax advice.",
 ].join("\n");
 
 /**
@@ -35,64 +50,56 @@ export async function POST(req: NextRequest) {
     return new Response("ok");
   }
   const msg = update.message;
-  const text = msg?.text?.trim();
-  if (!msg || !text) return new Response("ok");
-  const chatId = msg.chat.id;
+  if (!msg) return new Response("ok");
   const origin = req.nextUrl.origin;
 
   after(async () => {
     try {
-      await reply(chatId, text, origin, msg.chat.type === "private");
+      await handle(msg, origin);
     } catch (e) {
       console.error(e);
-      await tg("sendMessage", { chat_id: chatId, text: "Something went wrong reading that wallet. Try again in a minute." }).catch(() => {});
+      await tg("sendMessage", { chat_id: msg.chat.id, text: "Something went wrong reading that wallet. Try again in a minute." }).catch(() => {});
     }
   });
   return new Response("ok");
 }
 
-/** /stats: the same live numbers as the website's usage page. */
-async function statsReply(chatId: number, origin: string) {
-  const s = await readStats();
-  const lines = s.enabled
-    ? [
-        "<b>VDA Ledger usage</b>",
-        `${s.wallets} different wallets checked`,
-        `· website ${s.byChannel.web}, Telegram ${s.byChannel.telegram}, blink ${s.byChannel.blink}`,
-        `${s.telegramUsers} people have used this bot`,
-        `${s.proofs.length} reports recorded on Solana, each checkable on Solscan`,
-        `${s.shares.length} results shared`,
-        "",
-        "Sample wallets aren't counted.",
-      ]
-    : ["Usage counting isn't switched on yet."];
-  await tg("sendMessage", {
-    chat_id: chatId,
-    text: lines.join("\n"),
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: [[{ text: "See the usage page", url: `${origin}/stats` }]] },
-  });
-}
+async function handle(msg: Message, origin: string) {
+  const chatId = msg.chat.id;
+  const isPrivate = msg.chat.type === "private";
+  // In a group, answer under the message that asked, so busy chats stay readable.
+  const replyTo = isPrivate ? {} : { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } };
 
-async function reply(chatId: number, text: string, origin: string, isPrivate: boolean) {
-  if (/^\/stats(@\w+)?\b/i.test(text)) return statsReply(chatId, origin);
+  // Just added to a group: say what the bot does, once.
+  if (msg.new_chat_members?.some((m) => m.id === botId())) {
+    await tg("sendMessage", { chat_id: chatId, text: GROUP_HELLO, parse_mode: "HTML", reply_markup: { inline_keyboard: [[shareWithFriend]] } });
+    return;
+  }
+
+  const text = msg.text?.trim();
+  if (!text) return;
+  if (/^\/stats(@\w+)?\b/i.test(text)) return statsReply(chatId, origin, replyTo);
+
   const address = text.split(/\s+/).find(isAddress);
   if (!address) {
     // In private chats, explain; in groups, only when spoken to with a /command.
-    if (isPrivate || text.startsWith("/")) await tg("sendMessage", { chat_id: chatId, text: HELP, parse_mode: "HTML" });
+    if (isPrivate || text.startsWith("/"))
+      await tg("sendMessage", { chat_id: chatId, text: HELP, parse_mode: "HTML", reply_markup: { inline_keyboard: [[addToGroup], [shareWithFriend]] }, ...replyTo });
     return;
   }
-  if (overLimit(String(chatId), "telegram", 10)) {
-    await tg("sendMessage", { chat_id: chatId, text: "That's a lot of checks for one hour. Try again later, or use the website." });
+  // Limit per person, not per chat, so one busy group doesn't lock everyone out.
+  const person = String(msg.from?.id ?? chatId);
+  if (overLimit(person, "telegram", 10)) {
+    await tg("sendMessage", { chat_id: chatId, text: "That's a lot of checks for one hour. Try again later, or use the website.", ...replyTo });
     return;
   }
   const fy = /\b(\d{4}-\d{2})\b/.exec(text)?.[1] ?? fyOf(new Date());
 
-  await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to a minute…` });
+  await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to a minute…`, ...replyTo });
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });
 
   const { report, failedMints } = await buildReport([address], fy);
-  await recordReport("telegram", [address], chatId);
+  await recordReport("telegram", [address], msg.from?.id ?? chatId);
   const t = report.totals;
   const result = { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear };
   const full = `${origin}/?${new URLSearchParams({ wallet: address, fy })}`;
@@ -101,7 +108,8 @@ async function reply(chatId: number, text: string, origin: string, isPrivate: bo
     await tg("sendMessage", {
       chat_id: chatId,
       text: `No swaps found from ${shortAddr(address)} in FY ${fy}, so nothing to report. Trade from another wallet too? Add both on the website.`,
-      reply_markup: { inline_keyboard: [[{ text: "Open VDA Ledger", url: full }]] },
+      reply_markup: { inline_keyboard: [[{ text: "Open VDA Ledger", url: full }], [shareWithFriend]] },
+      ...replyTo,
     });
     return;
   }
@@ -123,7 +131,36 @@ async function reply(chatId: number, text: string, origin: string, isPrivate: bo
     caption: `${lines.join("\n")}\n\n${esc(`Wallet ${shortAddr(address)}. Not tax advice.`)}`,
     parse_mode: "HTML",
     reply_markup: {
-      inline_keyboard: [[{ text: "Every swap + file for your ITR", url: full }], [{ text: "Share on X", url: tweet }]],
+      inline_keyboard: [
+        [{ text: "Every swap + file for your ITR", url: full }],
+        [{ text: "Share on X", url: tweet }, shareWithFriend],
+        ...(isPrivate ? [[addToGroup]] : []),
+      ],
     },
+    ...replyTo,
+  });
+}
+
+/** /stats: the same live numbers as the website's usage page. */
+async function statsReply(chatId: number, origin: string, replyTo: object) {
+  const s = await readStats();
+  const lines = s.enabled
+    ? [
+        "<b>VDA Ledger usage</b>",
+        `${s.wallets} different wallets checked`,
+        `· website ${s.byChannel.web}, Telegram ${s.byChannel.telegram}, blink ${s.byChannel.blink}`,
+        `${s.telegramUsers} people have used this bot`,
+        `${s.proofs.length} reports recorded on Solana, each checkable on Solscan`,
+        `${s.shares.length} results shared`,
+        "",
+        "Sample wallets aren't counted.",
+      ]
+    : ["Usage counting isn't switched on yet."];
+  await tg("sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [[{ text: "See the usage page", url: `${origin}/stats` }]] },
+    ...replyTo,
   });
 }
