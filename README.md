@@ -2,7 +2,7 @@
 
 Crypto tax for Indian Solana users. Paste a wallet (or connect one), pick a financial year, and it tells you roughly what you owe and gives you the Schedule VDA lines for your ITR.
 
-**Live:** https://vda-ledger.vercel.app. No wallet needed; try one of the sample buttons.
+**Live:** https://vda-ledger.vercel.app. No wallet needed; try one of the sample buttons. Or send a wallet address to [@vdaledger_bot](https://t.me/vdaledger_bot) on Telegram.
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track). All of it was written during the hackathon, starting 1 December 2026.
 
@@ -55,7 +55,7 @@ Data is credited as "Data by Coingecko API" wherever it's shown, and in the deta
 - **Blink.** `https://vda-ledger.vercel.app/tax` is a Solana Action. In a blink-aware wallet or on X it renders as a card: connect, pick the year, and the card turns into your tax for that year, with a button to the full report. Nothing is signed and it needs no SOL. To try it without a blink-aware wallet, [vda-ledger.vercel.app/blink](https://vda-ledger.vercel.app/blink) draws the same card straight from the action's API, and has a sample-wallet button. The result card's image is signed, so a hand-edited URL can't make it show a different number. The routes are in `src/app/api/actions/tax/`, and they use the same code as the website, so both give the same number.
 - **Where people already are.** Blinks only unfurl on X for actions in Dialect's registry, and that's offline as of December 2026. So the same result also travels three other ways:
   - "Share on X" posts a link whose preview is the result card, signed by the server, so the number can't be edited.
-  - A Telegram bot answers a pasted wallet address with the card, the breakdown and a link to the full report (`src/app/api/telegram/route.ts`). It runs the same pipeline as the site and the blink.
+  - [@vdaledger_bot](https://t.me/vdaledger_bot) on Telegram answers a pasted wallet address with the card, the breakdown and a link to the full report (`src/app/api/telegram/route.ts`). It runs the same pipeline as the site and the blink.
   - "Open in Phantom / Solflare" deep links, with a QR code on desktop, open the site inside the wallet app on a phone, with the wallet connected.
 - **Wallets.** Phantom, Solflare, Backpack and others are picked up through the Wallet Standard. You can also just paste an address, and combine up to three wallets you own (say, your main wallet and a trading-bot wallet). A buy in one is matched to a sell in another, and tokens moved between them aren't counted as new purchases.
 - **Proof of ownership.** A wallet address doesn't say who owns it, which matters when you hand a report to a CA. You can sign a message (`solana:signMessage`) that names the wallets, the year and the SHA-256 of both CSVs. With more than one wallet, each of them signs, and `/verify` names any that didn't. You can also write that hash to mainnet in a Memo transaction (`solana:signAndSendTransaction`, about 0.000005 SOL), which gives it a timestamp. `/verify` checks the signature in the browser and reads the memo back over RPC.
