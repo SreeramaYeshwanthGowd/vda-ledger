@@ -12,6 +12,8 @@ export interface Proof {
   address: string;
   /** base58 ed25519 signature */
   signature: string;
+  /** optional: Solana transaction that recorded the file's SHA-256 in a memo (see anchor.ts) */
+  anchorTx?: string;
 }
 
 export async function sha256Hex(text: string): Promise<string> {

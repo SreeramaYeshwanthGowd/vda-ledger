@@ -9,6 +9,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { hashInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
+import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
 type Result = { ok: boolean; lines: string[] };
 
@@ -37,7 +38,21 @@ export default function VerifyForm() {
     } else {
       lines.push("Add the CSV to also check that it wasn't changed after signing.");
     }
-    setResult({ ok: sigOk && fileOk, lines });
+    let anchorOk = true;
+    if (p.anchorTx) {
+      const res = await fetch(`/api/solana?op=tx&sig=${encodeURIComponent(p.anchorTx)}`);
+      const tx = await res.json();
+      if (!res.ok) {
+        anchorOk = false;
+        lines.push(`On-chain record: ${tx.error ?? "could not be read"}.`);
+      } else {
+        const check = checkAnchor(tx as AnchorTx, p.address, hashInMessage(p.message));
+        anchorOk = check.ok;
+        const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
+        lines.push(check.ok ? `Recorded on Solana on ${when} (slot ${tx.slot}).` : `On-chain record: ${check.reason}`);
+      }
+    }
+    setResult({ ok: sigOk && fileOk && anchorOk, lines });
   }
 
   return (

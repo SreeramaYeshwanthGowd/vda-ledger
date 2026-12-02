@@ -32,6 +32,11 @@ interface Props {
   signerName?: string;
   onSign: () => void;
   proof: Proof | null;
+  canAnchor: boolean;
+  anchoring: boolean;
+  onAnchor: () => void;
+  /** last error from a wallet action, shown next to the proof buttons */
+  error: string;
 }
 
 function download(name: string, text: string, type: string) {
@@ -90,7 +95,24 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 
 const TOKENS_SHOWN = 25;
 
-export default function Results({ report, wallets, warnings, coveredTo, costs, onCost, onEstimate, estimating, canSign, signerName, onSign, proof }: Props) {
+export default function Results({
+  report,
+  wallets,
+  warnings,
+  coveredTo,
+  costs,
+  onCost,
+  onEstimate,
+  estimating,
+  canSign,
+  signerName,
+  onSign,
+  proof,
+  canAnchor,
+  anchoring,
+  onAnchor,
+  error,
+}: Props) {
   const t = report.totals;
   const isCurrentYear = fyOf(new Date()) === report.fy;
   const today = new Date().toISOString().slice(0, 10);
@@ -306,8 +328,8 @@ export default function Results({ report, wallets, warnings, coveredTo, costs, o
             <VStack gap={3}>
               <Heading level={3}>Prove the wallet is yours</Heading>
               <Text color="secondary">
-                A wallet address doesn&apos;t say who owns it. Sign a short message and anyone can check, on the Verify page, that the owner produced this exact file.
-                Signing is free and moves no funds.
+                A wallet address doesn&apos;t say who owns it. Sign a short message (free, moves no funds) and anyone can check on the Verify page that the owner
+                produced this exact file. Then, if you like, record the file&apos;s fingerprint on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
               </Text>
               {proof ? (
                 <VStack gap={2}>
@@ -319,7 +341,22 @@ export default function Results({ report, wallets, warnings, coveredTo, costs, o
                   <Text type="supporting" color="secondary" wordBreak="break-all">
                     Signature: {proof.signature}
                   </Text>
-                  <HStack className="print:hidden">
+                  {proof.anchorTx && (
+                    <Banner
+                      status="success"
+                      title="Recorded on Solana"
+                      description={
+                        <Link href={`https://solscan.io/tx/${proof.anchorTx}`} isExternalLink>
+                          See the transaction on Solscan
+                        </Link>
+                      }
+                      collapsible={false}
+                    />
+                  )}
+                  <HStack gap={2} wrap="wrap" className="print:hidden">
+                    {!proof.anchorTx && canAnchor && (
+                      <Button variant="primary" label="Record on Solana" isLoading={anchoring} onClick={onAnchor} />
+                    )}
                     <Button
                       variant="secondary"
                       label="Download proof"
@@ -328,15 +365,23 @@ export default function Results({ report, wallets, warnings, coveredTo, costs, o
                   </HStack>
                 </VStack>
               ) : (
-                <HStack className="print:hidden">
-                  <Button
-                    variant="primary"
-                    label={canSign ? `Sign with ${signerName}` : "Connect this wallet above to sign"}
-                    isDisabled={!canSign}
-                    onClick={onSign}
-                  />
-                </HStack>
+                <VStack gap={2} className="print:hidden">
+                  <HStack>
+                    <Button
+                      variant="primary"
+                      label={canSign ? `Sign with ${signerName}` : "Connect this wallet above to sign"}
+                      isDisabled={!canSign}
+                      onClick={onSign}
+                    />
+                  </HStack>
+                  {!canSign && (
+                    <Text type="supporting" color="secondary">
+                      Signing needs the wallet extension (Phantom, Solflare or Backpack) for the address in this report. The report itself works without it.
+                    </Text>
+                  )}
+                </VStack>
               )}
+              {error && <Banner status="error" title={error} collapsible={false} />}
             </VStack>
           </Card>
         </Grid>

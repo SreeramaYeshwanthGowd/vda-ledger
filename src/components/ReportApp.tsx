@@ -18,7 +18,8 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { computeReport, fyOf, istDate, toScheduleVdaCsv, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { basisText, type Estimate } from "@/lib/estimate";
 import { fyOptions, shortAddr } from "@/lib/format";
-import { connect, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
+import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
+import { anchorMemo } from "@/lib/anchor";
 import { proofMessage, sha256Hex, type Proof } from "@/lib/proof";
 import Results from "./Results";
 
@@ -153,7 +154,24 @@ export default function ReportApp() {
     }
   }
 
+  const [anchoring, setAnchoring] = useState(false);
+  async function onAnchor() {
+    if (!connected || !report || !proof) return;
+    setAnchoring(true);
+    setError("");
+    try {
+      const memo = anchorMemo(report.fy, await sha256Hex(toScheduleVdaCsv(report)));
+      const sig = await sendMemo(connected.wallet, connected.account, memo);
+      setSigned({ report, proof: { ...proof, anchorTx: sig } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The transaction was not sent.");
+    } finally {
+      setAnchoring(false);
+    }
+  }
+
   const canSign = !!connected && !!data?.wallets.includes(connected.address);
+  const canAnchor = canSign && !!connected && canSendTransactions(connected.wallet);
 
   return (
     <VStack gap={8}>
@@ -277,6 +295,10 @@ export default function ReportApp() {
             signerName={connected?.wallet.name}
             onSign={onSign}
             proof={proof}
+            canAnchor={canAnchor}
+            anchoring={anchoring}
+            onAnchor={onAnchor}
+            error={error}
           />
         </VStack>
       )}
