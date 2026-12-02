@@ -92,39 +92,86 @@ Not covered yet: exchange trades, staking rewards, airdrops as income, NFT sales
 
 ## Architecture
 
-```mermaid
-C4Context
-  title VDA Ledger: system context
-  Person(user, "Crypto user in India")
-  Person(ca, "Chartered accountant")
-  System(vda, "VDA Ledger", "Works out India crypto tax for Solana wallets")
-  System_Ext(cg, "Coingecko API", "Trades, transfers, prices")
-  System_Ext(wallet, "Solana wallet", "Phantom, Solflare, Backpack")
-  System_Ext(sol, "Solana", "Mainnet RPC, Solscan")
-  Rel(user, vda, "Checks tax, downloads Schedule VDA")
-  Rel(vda, cg, "Reads trades and prices")
-  Rel(user, wallet, "Signs proof, sends memo")
-  Rel(ca, vda, "Verifies proof on /verify")
-  Rel(vda, sol, "Reads memo tx, links each sale")
-```
+Two levels of the C4 model: who uses it and what it talks to, then what's inside.
+
+**Level 1: system context**
 
 ```mermaid
-C4Container
-  title VDA Ledger: containers
-  Person(user, "User")
-  System_Boundary(app, "Next.js app") {
-    Container(web, "Browser", "React 19, Astryx", "Form, results, tax engine, CSV export, signing")
-    Container(api, "API routes", "Next.js route handlers", "/api/report, /api/estimate, /api/solana")
-  }
-  System_Ext(cg, "Coingecko API")
-  System_Ext(rpc, "Solana RPC")
-  System_Ext(wallet, "Wallet extension")
-  Rel(user, web, "Uses")
-  Rel(web, api, "JSON")
-  Rel(api, cg, "trades, transfers, prices")
-  Rel(api, rpc, "blockhash, getTransaction")
-  Rel(web, wallet, "connect, signMessage, signAndSendTransaction")
+flowchart LR
+  trader(["Trader in India<br/><i>person</i>"])
+  ca(["CA<br/><i>person</i>"])
+  vda["<b>VDA Ledger</b>"]
+  cg["Coingecko API"]
+  helius["Helius"]
+  sol["Solana"]
+  wallet["Wallet"]
+  social["Telegram, X"]
+
+  trader -- "checks tax" --> vda
+  trader -- "signs proof" --> wallet
+  wallet -- "memo tx" --> sol
+  ca -- "verifies proof" --> vda
+  vda -- "swaps, prices" --> cg
+  vda -- "broken swaps" --> helius
+  vda -- "reads memo" --> sol
+  vda -- "bot, share cards" --> social
+
+  classDef person fill:#1f3a68,stroke:#1f3a68,color:#fff
+  classDef system fill:#f26b1d,stroke:#c2540f,color:#fff
+  classDef ext fill:#6b7280,stroke:#4b5563,color:#fff
+  class trader,ca person
+  class vda system
+  class cg,helius,sol,wallet,social ext
 ```
+
+**Level 2: containers**
+
+```mermaid
+flowchart LR
+  user(["Trader<br/><i>person</i>"])
+
+  subgraph app["VDA Ledger · Next.js on Vercel"]
+    direction LR
+    subgraph entry[" "]
+      direction TB
+      web["<b>Website</b><br/>tax engine runs<br/>in the browser"]
+      bot["<b>Telegram bot</b>"]
+      blink["<b>Solana Action</b>"]
+    end
+    pipeline["<b>Report pipeline</b><br/>same code for<br/>all three"]
+  end
+
+  wallet["Wallet<br/>extension"]
+  cg["Coingecko API"]
+  helius["Helius"]
+  rpc["Solana RPC"]
+  redis["Upstash Redis<br/><i>/stats counts</i>"]
+
+  user --> web & bot & blink
+  web & bot & blink --> pipeline
+  pipeline -- "swaps, prices" --> cg
+  pipeline -- "broken routes" --> helius
+  web -- "sign, send memo" --> wallet
+  web -- "read memo" --> rpc
+  pipeline -- "usage" --> redis
+
+  classDef person fill:#1f3a68,stroke:#1f3a68,color:#fff
+  classDef container fill:#f26b1d,stroke:#c2540f,color:#fff
+  classDef ext fill:#6b7280,stroke:#4b5563,color:#fff
+  class user person
+  class web,bot,blink,pipeline container
+  class cg,helius,rpc,redis,wallet ext
+  style entry fill:none,stroke:none
+```
+
+| Container | Where |
+|---|---|
+| Website | `src/app/page.tsx`, `src/components/*` |
+| API routes | `/api/report`, `/api/estimate`, `/api/share`, `/api/solana`, `/api/stats/proof` |
+| Telegram bot | `/api/telegram` |
+| Solana Action | `/api/actions/tax`, `/actions.json` |
+| Report pipeline | `src/lib/report-data.ts` |
+| Usage page | `/stats`, `src/lib/stats.ts` |
 
 The tax engine runs in the browser on purpose, so when you type a purchase price everything recalculates instantly without another API call.
 
