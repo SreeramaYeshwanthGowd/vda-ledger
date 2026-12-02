@@ -2,6 +2,8 @@
 
 Crypto tax for Indian Solana users. Paste a wallet (or connect one), pick a financial year, and it tells you roughly what you owe and gives you the Schedule VDA lines for your ITR.
 
+**Live:** https://vda-ledger.vercel.app. No wallet needed; try one of the sample buttons.
+
 Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track). All of it was written during the hackathon, starting 1 December 2026.
 
 ## Why
