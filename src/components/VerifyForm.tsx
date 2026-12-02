@@ -8,7 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
-import { hashInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
+import { hashesInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
 import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
 type Result = { ok: boolean; lines: string[] };
@@ -32,8 +32,9 @@ export default function VerifyForm() {
     const sigOk = verifyProof(p);
     lines.push(sigOk ? `Signed by the owner of wallet ${p.address}.` : "The signature does not match the wallet and message.");
     let fileOk = true;
+    const covered = hashesInMessage(p.message);
     if (csvFile) {
-      fileOk = hashInMessage(p.message) === (await sha256Hex(await csvFile.text()));
+      fileOk = covered.includes(await sha256Hex(await csvFile.text()));
       lines.push(fileOk ? `${csvFile.name} is the exact file that was signed.` : `${csvFile.name} is not the file that was signed: it was changed, or it's a different report.`);
     } else {
       lines.push("Add the CSV to also check that it wasn't changed after signing.");
@@ -46,7 +47,7 @@ export default function VerifyForm() {
         anchorOk = false;
         lines.push(`On-chain record: ${tx.error ?? "could not be read"}.`);
       } else {
-        const check = checkAnchor(tx as AnchorTx, p.address, hashInMessage(p.message));
+        const check = checkAnchor(tx as AnchorTx, p.address, covered);
         anchorOk = check.ok;
         const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
         lines.push(check.ok ? `Recorded on Solana on ${when} (slot ${tx.slot}).` : `On-chain record: ${check.reason}`);

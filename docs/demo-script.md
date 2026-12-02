@@ -10,17 +10,17 @@ Record at 1280×800 with the busy-trader sample wallet. Each scene lists what to
 
 ## 2. One answer [0:25–0:55]
 
-**Show:** click "Try a busy memecoin trader", then "Work out my tax".
+**Show:** click "Try a busy memecoin trader".
 
-**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, 2,000 of them here, and price each one in rupees at the moment it happened. Level one is the answer: about ₹10.6 lakh. And it's honest about why."
+**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, 1,436 this year here, value each at its execution price and convert it to rupees. Level one is the answer: about ₹5.7 lakh. And it's honest about how sure it is."
 
-**Show:** point at the badges: ₹4 lakh certain, and the rest counted as free.
+**Show:** point at the badges: certain, estimated, and counted as free.
 
-## 3. Fixing the unknowns [0:55–1:30]
+## 3. Handling the unknowns [0:55–1:30]
 
-**Show:** click "Estimate from market prices".
+**Show:** the "Purchase prices estimated" banner, then press "Count them as free instead".
 
-**Say:** "A lot of this wallet's SOL and tokens came in from outside, so we can't see what they cost. Counting them as free is safe, but wrong. One click asks Coingecko when each token arrived and what it was worth that day. The tax drops from ₹10.6 lakh to ₹4.46 lakh, and every estimate says where it came from. Know your real price? Type it in and everything recalculates."
+**Say:** "A lot of this wallet's SOL and tokens came in from outside, so no swap shows what they cost. Counting them as free is the strictest reading: ₹10.6 lakh. Instead, every transfer in becomes a purchase priced on the day it arrived, and anything with no record uses the lowest price before the sale, so we never understate your tax. Know your real price? Type it in and everything recalculates."
 
 ## 4. Zoom in [1:30–2:00]
 

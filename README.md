@@ -1,6 +1,6 @@
 # VDA Ledger
 
-**India crypto tax for Solana wallets.** Connect a wallet, pick a financial year, and see what you owe: every swap priced in rupees at the moment it happened, India's 30% rule applied, and a Schedule VDA table ready for your ITR.
+**India crypto tax for Solana wallets.** Connect a wallet, pick a financial year, and see what you owe: every swap valued at its execution price and converted to rupees at that day's rate, India's 30% rule applied, and a Schedule VDA table ready for your ITR.
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track), 1–15 December 2026. Everything here was built from 1 December 2026.
 
@@ -18,8 +18,12 @@ VDA Ledger does it in seconds, in plain language. The page zooms in the way a [C
 
 Other details:
 
-- **Missing purchase prices, estimated honestly:** tokens that came in without a visible swap (bought on an exchange and sent in, or held before the history) would otherwise count as free, which inflates the tax. One click estimates each from the market price on the day it arrived in the wallet, using Coingecko's transfer history and price history. Each estimate shows its basis ("market price on 23 Sep 2026, when it arrived"), and typing the real price overrides it. On the busy sample wallet this takes the estimate from ₹10.6 lakh, with everything unknown counted as free, to ₹4.46 lakh.
-- **Try it without a wallet:** two sample buttons load real public wallets.
+- **Missing purchase prices, estimated without understating tax:** some tokens come in without a visible swap: bought on an exchange and sent in, or held before the history. Counting them as free inflates the tax, so the app estimates them automatically:
+  - **Transfers in:** each incoming transfer (from Coingecko's wallet-transfers data) becomes its own purchase lot, dated on arrival and priced at that day's market price, and FIFO matching uses those lots.
+  - **No transfer record** (for example native SOL): the cost is the *lowest* market price between the wallet's first activity and the sale. Your gain is never understated, and the purchase date can never fall after the sale.
+
+  The headline shows the strictest figure too, with every unknown counted as free, and one button switches to it. A price you type replaces the estimate for that token. On the busy sample wallet (FY 2026-27, 1,436 swaps), the strict figure is ₹10.6 lakh and the market-estimated one ₹5.69 lakh. On that wallet's 4,692 Schedule VDA lines, no purchase date falls after its sale.
+- **Try it without a wallet:** two sample buttons run real public wallets in one click.
 
 ## Screenshots
 
@@ -65,7 +69,7 @@ We checked Coingecko's swap data against the chain itself. For 50 random single-
 | Non-SOL token amounts vs on-chain balance change | **50 / 50 exact** (within 0.5%) |
 | SOL amounts | In all 50, the wallet paid slightly more SOL than the pool trade: median **2.5%**. That's trading-bot fees, priority fees and tips. |
 
-Indian law allows no deduction except the cost of acquisition, so leaving those fees out, as Coingecko's pool-level amounts do, is the correct treatment. An independent review on a 2,100-swap wallet found three data issues: duplicate rows, split routes, and mispriced received tokens. Fixing them removed ₹1.88 lakh of false income, taking the tax from ₹12,48,451 to ₹10,60,162. Unit tests now cover each case.
+Indian law allows no deduction except the cost of acquisition, so leaving those fees out, as Coingecko's pool-level amounts do, is the correct treatment. Independent reviews of the busy sample wallet found three data issues: duplicate rows, split routes and mispriced received tokens. Fixing them removed ₹1.88 lakh of false income, taking the strict tax from ₹12,48,451 to ₹10,60,162. A later review caught an early estimator that priced all of a token at one date. It was replaced by the per-transfer lots and safe fallback described above. Unit tests cover each case, and a check on real data confirms no purchase date falls after its sale.
 
 ## Architecture (C4 model)
 
@@ -153,7 +157,7 @@ git clone <repo url>
 cd vda-ledger
 npm install
 cp .env.example .env.local   # then put your key in COINGECKO_API_KEY
-npm run dev                  # http://localhost:3000, then click "Try a casual trader"
+npm run dev                  # http://localhost:3000, then click "Try a busy memecoin trader"
 ```
 
 Tests cover the tax engine, trade cleaning, the zoom tree and signature checks:

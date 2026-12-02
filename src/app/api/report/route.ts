@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import bs58 from "bs58";
 import { CoingeckoError, tokenSymbols, usdInrRates, walletTrades } from "@/lib/coingecko";
 import { toSwaps } from "@/lib/normalize";
+import { rateLimited } from "@/lib/ratelimit";
 import { fyBounds, type Swap } from "@/lib/tax";
 
 export const maxDuration = 60;
@@ -9,15 +10,6 @@ export const maxDuration = 60;
 const MAX_WALLETS = 3;
 const DAY_MS = 86_400_000;
 
-// Per-IP limit so a public deployment cannot burn the API key. Per server instance only.
-const hits = new Map<string, number[]>();
-function limited(ip: string): boolean {
-  const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 3600_000);
-  recent.push(now);
-  hits.set(ip, recent);
-  return recent.length > 20;
-}
 
 function validWallet(a: string): boolean {
   try {
@@ -44,8 +36,7 @@ export async function GET(req: NextRequest) {
   const bad = wallets.find((w) => !validWallet(w));
   if (bad) return Response.json({ error: `That doesn't look like a Solana address: ${bad}` }, { status: 400 });
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  if (limited(ip)) return Response.json({ error: "Too many reports from this network. Try again in an hour." }, { status: 429 });
+  if (rateLimited(req, "report")) return Response.json({ error: "Too many reports from this network. Try again in an hour." }, { status: 429 });
 
   const { start, end } = fyBounds(fy);
   const now = new Date();

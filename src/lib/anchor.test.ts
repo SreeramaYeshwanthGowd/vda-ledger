@@ -13,11 +13,12 @@ describe("anchor memo", () => {
 
   it("checks signer, file and success", () => {
     const tx: AnchorTx = { signature: "s", memo: anchorMemo("2026-27", hash), signers: ["W"], blockTime: 1, slot: 1, ok: true };
-    expect(checkAnchor(tx, "W", hash).ok).toBe(true);
-    expect(checkAnchor(tx, "W", null).ok).toBe(true);
-    expect(checkAnchor(tx, "X", hash).ok).toBe(false);
-    expect(checkAnchor(tx, "W", "b".repeat(64)).ok).toBe(false);
-    expect(checkAnchor({ ...tx, ok: false }, "W", hash).ok).toBe(false);
-    expect(checkAnchor({ ...tx, memo: "hello" }, "W", hash).ok).toBe(false);
+    expect(checkAnchor(tx, "W", [hash]).ok).toBe(true);
+    expect(checkAnchor(tx, "W", ["b".repeat(64), hash]).ok).toBe(true);
+    expect(checkAnchor(tx, "W", []).ok).toBe(true);
+    expect(checkAnchor(tx, "X", [hash]).ok).toBe(false);
+    expect(checkAnchor(tx, "W", ["b".repeat(64)]).ok).toBe(false);
+    expect(checkAnchor({ ...tx, ok: false }, "W", [hash]).ok).toBe(false);
+    expect(checkAnchor({ ...tx, memo: "hello" }, "W", [hash]).ok).toBe(false);
   });
 });

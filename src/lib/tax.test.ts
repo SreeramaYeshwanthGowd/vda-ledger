@@ -141,6 +141,58 @@ describe("computeReport", () => {
   });
 });
 
+describe("estimates for tokens with no purchase in the history", () => {
+  const sale = (time: string, amount: number, usd: number) => swap(time, [JUP, amount, usd / amount], [USDC, usd, 1]);
+
+  it("uses each incoming transfer as its own dated lot, first in first out", () => {
+    const swaps = [sale("2025-06-01T00:00:00Z", 10, 50), sale("2025-09-01T00:00:00Z", 10, 50)];
+    const r = computeReport(swaps, flat, "2025-26", [], {
+      lots: [
+        { mint: "JUP", time: "2025-05-01T00:00:00Z", amount: 10, inrPerToken: 300 },
+        { mint: "JUP", time: "2025-08-01T00:00:00Z", amount: 10, inrPerToken: 500 },
+      ],
+      series: {},
+      firstActivity: "2025-04-01T00:00:00Z",
+    });
+    const jup = r.rows.filter((x) => x.mint === "JUP");
+    expect(jup.map((x) => [x.acquiredOn, x.costInr, x.costSource])).toEqual([
+      ["2025-05-01", 3000, "estimate"],
+      ["2025-08-01", 5000, "estimate"],
+    ]);
+  });
+
+  it("never dates a purchase after its sale, and never understates the gain", () => {
+    // A transfer that arrives after the sale can't be what was sold.
+    const swaps = [sale("2025-06-01T00:00:00Z", 10, 50)];
+    const series: RateSeries = [
+      [Date.parse("2025-04-01"), 400],
+      [Date.parse("2025-05-01"), 250], // lowest before the sale
+      [Date.parse("2025-06-01"), 400],
+      [Date.parse("2025-07-01"), 100], // after the sale: must be ignored
+    ];
+    const r = computeReport(swaps, flat, "2025-26", [], {
+      lots: [{ mint: "JUP", time: "2025-08-01T00:00:00Z", amount: 10, inrPerToken: 1 }],
+      series: { JUP: series },
+      firstActivity: "2025-04-01T00:00:00Z",
+    });
+    const row = r.rows.find((x) => x.mint === "JUP")!;
+    expect(row.acquiredOn).toBe("2025-05-01");
+    expect(row.acquiredOn! <= row.transferredOn).toBe(true);
+    expect(row.costInr).toBe(2500);
+    expect(row.costSource).toBe("estimate");
+  });
+
+  it("lets a price the user types replace every estimate for that token", () => {
+    const swaps = [sale("2025-06-01T00:00:00Z", 10, 50)];
+    const r = computeReport(swaps, flat, "2025-26", [{ mint: "JUP", inrPerToken: 1, kind: "user" }], {
+      lots: [{ mint: "JUP", time: "2025-05-01T00:00:00Z", amount: 10, inrPerToken: 300 }],
+      series: { JUP: [[Date.parse("2025-04-01"), 200]] },
+      firstActivity: "2025-04-01T00:00:00Z",
+    });
+    expect(r.rows.find((x) => x.mint === "JUP")).toMatchObject({ costSource: "manual", costInr: 10 });
+  });
+});
+
 describe("outputs", () => {
   it("writes Schedule VDA CSV rows and advance-tax instalments", () => {
     const swaps = [swap("2025-08-01T00:00:00Z", [BONK, 1000, 0.1], [USDC, 100, 1])];

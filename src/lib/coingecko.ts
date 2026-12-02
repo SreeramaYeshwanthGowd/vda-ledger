@@ -123,6 +123,24 @@ export async function coinInrSeries(coinId: string, from: Date, to: Date): Promi
   return res.prices.filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
 }
 
+/** Daily USD closes of a Solana token between two dates (up to 1,000 days), from its onchain candles. */
+export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise<RateSeries> {
+  const days = Math.min(1000, Math.ceil((to.getTime() - from.getTime()) / DAY_MS) + 2);
+  const before = Math.floor(to.getTime() / 1000) + 86_400;
+  try {
+    const res = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
+      `/onchain/networks/solana/tokens/${mint}/ohlcv/day?before_timestamp=${before}&limit=${days}&currency=usd`,
+      6 * 3600 * 1000,
+    );
+    return (res.data?.attributes?.ohlcv_list ?? [])
+      .map(([ts, , , , close]) => [ts * 1000, close] as [number, number])
+      .filter(([, p]) => p > 0)
+      .sort((a, b) => a[0] - b[0]);
+  } catch {
+    return [];
+  }
+}
+
 /** USD price of a Solana token on a day, from its onchain daily candles (close). Null if it had no market. */
 export async function tokenUsdOn(mint: string, day: Date): Promise<number | null> {
   const before = Math.floor(day.getTime() / 1000) + 86_400;

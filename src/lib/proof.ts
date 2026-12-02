@@ -21,12 +21,13 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function proofMessage(address: string, fy: string, fileHash: string, at: Date): string {
+/** `fileHashes`: SHA-256 of each file the proof covers (the ITR CSV first, then the detailed CSV). */
+export function proofMessage(address: string, fy: string, fileHashes: string[], at: Date): string {
   return [
     "VDA Ledger ownership proof",
     `I control the Solana wallet ${address}.`,
     `Report: Schedule VDA, financial year ${fy}.`,
-    `File SHA-256: ${fileHash}`,
+    ...fileHashes.map((h) => `File SHA-256: ${h}`),
     `Signed: ${at.toISOString()}`,
   ].join("\n");
 }
@@ -43,7 +44,7 @@ export function verifyProof(p: Proof): boolean {
   }
 }
 
-/** Pull the file hash out of a proof message, if present. */
-export function hashInMessage(message: string): string | null {
-  return /File SHA-256: ([0-9a-f]{64})/.exec(message)?.[1] ?? null;
+/** Every file hash a proof message covers. */
+export function hashesInMessage(message: string): string[] {
+  return [...message.matchAll(/File SHA-256: ([0-9a-f]{64})/g)].map((m) => m[1]);
 }

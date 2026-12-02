@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
 import bs58 from "bs58";
-import { CoingeckoError, coinInrSeries, tokenUsdOn, usdInrRates, walletTransfersIn } from "@/lib/coingecko";
-import { planEstimates, type Estimate } from "@/lib/estimate";
+import { CoingeckoError, coinInrSeries, tokenUsdDaily, usdInrRates, walletTransfersIn } from "@/lib/coingecko";
 import { USDC, USDT, WSOL } from "@/lib/normalize";
-import { rateAt } from "@/lib/tax";
+import { rateAt, type RateSeries } from "@/lib/tax";
+import { rateLimited } from "@/lib/ratelimit";
 
 export const maxDuration = 60;
 
-const MAX_MINTS = 25;
+const MAX_MINTS = 40;
 const LISTED: Record<string, string> = { [WSOL]: "solana", [USDC]: "usd-coin", [USDT]: "tether" };
 
 const isAddress = (a: string) => {
@@ -18,10 +18,18 @@ const isAddress = (a: string) => {
   }
 };
 
+export interface EstimateResponse {
+  /** every incoming transfer of the requested tokens, priced in INR on its arrival day */
+  lots: { mint: string; time: string; amount: number; inrPerToken: number; txHash: string }[];
+  /** daily INR prices per token, for the safe fallback in tax.ts */
+  series: Record<string, RateSeries>;
+  /** earliest of the first swap (from the client) and the first incoming transfer */
+  firstActivity: string;
+}
+
 /**
- * GET /api/estimate?wallets=a,b&mints=m1,m2&from=ISO&to=ISO
- * Estimates the purchase price (INR per token) of tokens sold without a known cost,
- * from the market price when each token arrived in the wallet (see src/lib/estimate.ts).
+ * GET /api/estimate?wallets=a,b&mints=m1,m2&from=ISO&to=ISO&first=ISO
+ * Market evidence for tokens sold without a known purchase. See Estimates in src/lib/tax.ts.
  */
 export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
@@ -29,45 +37,48 @@ export async function GET(req: NextRequest) {
   const mints = [...new Set((p.get("mints") ?? "").split(",").filter(Boolean))].slice(0, MAX_MINTS);
   const from = new Date(p.get("from") ?? "");
   const to = new Date(p.get("to") ?? "");
-  if (!wallets.length || wallets.length > 3 || !wallets.every(isAddress) || !mints.every(isAddress)) {
+  const first = new Date(p.get("first") ?? p.get("from") ?? "");
+  if (!wallets.length || wallets.length > 3 || !wallets.every(isAddress) || !mints.length || !mints.every(isAddress)) {
     return Response.json({ error: "Bad wallet or token address." }, { status: 400 });
   }
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) {
+  if ([from, to, first].some((d) => Number.isNaN(d.getTime())) || from >= to) {
     return Response.json({ error: "Bad date range." }, { status: 400 });
   }
+  if (rateLimited(req, "estimate")) return Response.json({ error: "Too many requests from this network. Try again in an hour." }, { status: 429 });
 
   try {
     const [transfers, usdInr] = await Promise.all([
       Promise.all(wallets.map((w) => walletTransfersIn(w, from, to))).then((all) => all.flat()),
       usdInrRates(from, to),
     ]);
-    const wanted = new Set(mints);
-    const arrivals = transfers
-      .filter((t) => wanted.has(t.attributes.token_address))
-      .map((t) => ({ mint: t.attributes.token_address, time: t.attributes.block_timestamp, txHash: t.attributes.tx_hash }));
-    const plans = planEstimates(mints, arrivals, from.toISOString());
 
-    const listedSeries = new Map<string, Promise<[number, number][]>>();
-    const seriesFor = (id: string) => {
-      if (!listedSeries.has(id)) listedSeries.set(id, coinInrSeries(id, from, to));
-      return listedSeries.get(id)!;
-    };
-
-    const estimates: Estimate[] = await Promise.all(
-      plans.map(async (plan) => {
-        const at = new Date(plan.at);
-        const coinId = LISTED[plan.mint];
-        let inrPerToken: number | null = null;
-        if (coinId) {
-          inrPerToken = rateAt(await seriesFor(coinId), at.getTime());
-        } else {
-          const usd = await tokenUsdOn(plan.mint, at);
-          inrPerToken = usd === null ? null : usd * rateAt(usdInr, at.getTime());
-        }
-        return { ...plan, inrPerToken };
+    // One daily INR series per token: listed coins directly, onchain tokens from USD candles.
+    const series: Record<string, RateSeries> = {};
+    await Promise.all(
+      mints.map(async (mint) => {
+        const coinId = LISTED[mint];
+        const s = coinId
+          ? await coinInrSeries(coinId, from, to)
+          : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
+        if (s.length) series[mint] = s;
       }),
     );
-    return Response.json({ estimates });
+
+    const wanted = new Set(mints);
+    const lots: EstimateResponse["lots"] = [];
+    let firstMs = first.getTime();
+    for (const t of transfers) {
+      const a = t.attributes;
+      const ms = Date.parse(a.block_timestamp);
+      firstMs = Math.min(firstMs, ms);
+      const amount = Number(a.amount ?? 0);
+      const s = series[a.token_address];
+      if (!wanted.has(a.token_address) || !(amount > 0) || !s) continue;
+      lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
+    }
+
+    const body: EstimateResponse = { lots, series, firstActivity: new Date(firstMs).toISOString() };
+    return Response.json(body);
   } catch (e) {
     console.error(e);
     const status = e instanceof CoingeckoError && e.status >= 400 && e.status !== 401 && e.status !== 403 ? e.status : 502;

@@ -172,15 +172,53 @@ interface Lot {
   amount: number;
   inrPerToken: number;
   acquiredOn: string;
+  source: "fifo" | "estimate";
+  note?: string;
+}
+
+/** A token that arrived by transfer, priced at the market on its arrival day. Becomes a FIFO lot. */
+export interface ExternalLot {
+  mint: string;
+  /** ISO timestamp of the transfer */
+  time: string;
+  amount: number;
+  inrPerToken: number;
+}
+
+/**
+ * Market evidence for tokens with no purchase in the swap history:
+ *  - lots: each incoming transfer, dated and priced on its arrival day
+ *  - series: daily INR prices per token, for what's left (e.g. native SOL, which has no
+ *    transfer record). For that remainder the cost is the LOWEST price between the wallet's
+ *    first activity and the sale: the gain can only be overstated, never understated, and the
+ *    date can never fall after the sale.
+ */
+export interface Estimates {
+  lots: ExternalLot[];
+  series: Record<string, RateSeries>;
+  /** ISO timestamp of the wallet's first known activity */
+  firstActivity: string;
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Lowest point of a series between two times (inclusive), or the price at `to` if none fall inside. */
+function lowestBetween(series: RateSeries, from: number, to: number): [number, number] | null {
+  let best: [number, number] | null = null;
+  for (const p of series) {
+    if (p[0] < from || p[0] > to) continue;
+    if (!best || p[1] < best[1]) best = p;
+  }
+  if (best) return best;
+  return series.length ? [to, rateAt(series, to)] : null; // no daily point inside: the price on the sale day
+}
 
 export function computeReport(
   swaps: Swap[],
   rates: RateSeries,
   fy: string,
   manualCosts: ManualCost[] = [],
+  estimates?: Estimates,
 ): TaxReport {
   const { start, end } = fyBounds(fy);
   const manual = new Map(manualCosts.map((m) => [m.mint, m]));
@@ -190,11 +228,23 @@ export function computeReport(
   const unknown = new Map<string, TaxReport["unknownCost"][number]>();
   const ordered = [...swaps].sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
   let swapsInYear = 0;
+  // A price the user typed replaces every estimate for that token.
+  const external = (estimates?.lots ?? []).filter((l) => !manual.has(l.mint) && l.amount > 0 && l.inrPerToken > 0).sort((a, b) => a.time.localeCompare(b.time));
+  let nextExternal = 0;
+  const firstActivityMs = estimates ? Date.parse(estimates.firstActivity) : 0;
 
   for (const s of ordered) {
     const t = new Date(s.time);
     if (t > end) break;
     const inYear = t >= start;
+    // Tokens that arrived by transfer before this swap join the FIFO queue in time order.
+    while (nextExternal < external.length && external[nextExternal].time <= s.time) {
+      const e = external[nextExternal++];
+      const day = istDate(e.time);
+      const q = lots.get(e.mint) ?? [];
+      q.push({ amount: e.amount, inrPerToken: e.inrPerToken, acquiredOn: day, source: "estimate", note: `market price on ${day}, when it arrived in the wallet` });
+      lots.set(e.mint, q);
+    }
     const usd = swapUsdValue(s);
     if (!usd) {
       if (inYear) unpriced.push(s);
@@ -211,13 +261,15 @@ export function computeReport(
     while (remaining > EPS && queue.length) {
       const lot = queue[0];
       const take = Math.min(lot.amount, remaining);
-      pieces.push({ amount: take, cost: take * lot.inrPerToken, acquiredOn: lot.acquiredOn, source: "fifo" });
+      pieces.push({ amount: take, cost: take * lot.inrPerToken, acquiredOn: lot.acquiredOn, source: lot.source, note: lot.note });
       lot.amount -= take;
       remaining -= take;
       if (lot.amount <= EPS * Math.max(1, take)) queue.shift();
     }
     if (remaining > EPS * Math.max(1, s.sold.amount)) {
       const m = manual.get(s.sold.mint);
+      const series = estimates?.series[s.sold.mint];
+      const low = !m && series?.length ? lowestBetween(series, Math.min(firstActivityMs, t.getTime()), t.getTime()) : null;
       if (m) {
         pieces.push({
           amount: remaining,
@@ -226,14 +278,27 @@ export function computeReport(
           source: m.kind === "estimate" ? "estimate" : "manual",
           note: m.note,
         });
+      } else if (low) {
+        const day = istDate(new Date(low[0]).toISOString());
+        pieces.push({
+          amount: remaining,
+          cost: remaining * low[1],
+          acquiredOn: day,
+          source: "estimate",
+          note: `lowest market price between the wallet's first activity and this sale (${day}), so the tax is never understated`,
+        });
       } else {
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
       }
-      if (inYear) {
-        const source = m ? (m.kind === "estimate" ? "estimate" : "manual") : "unknown";
-        const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0, source };
-        u.amount += remaining;
-        u.considerationInr += valueInr * (remaining / s.sold.amount);
+    }
+    // Remember every token whose cost didn't come from a swap, so the user can check or overwrite it.
+    if (inYear) {
+      for (const p of pieces) {
+        if (p.source === "fifo") continue;
+        const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0, source: p.source };
+        u.amount += p.amount;
+        u.considerationInr += valueInr * (p.amount / s.sold.amount);
+        if (p.source === "unknown" || (p.source === "manual" && u.source === "estimate")) u.source = p.source;
         unknown.set(s.sold.mint, u);
       }
     }
@@ -241,7 +306,9 @@ export function computeReport(
 
     if (inYear) {
       for (const p of pieces) {
-        const consideration = valueInr * (p.amount / s.sold.amount);
+        // Whole rupees per line, as the ITR form takes them, so the screen and the file always agree.
+        const consideration = Math.round(valueInr * (p.amount / s.sold.amount));
+        p.cost = Math.round(p.cost);
         const gain = consideration - p.cost;
         rows.push({
           swapId: s.id,
@@ -266,7 +333,7 @@ export function computeReport(
     // 2. Acquire the bought token at its market value.
     if (s.bought.amount > EPS) {
       const q = lots.get(s.bought.mint) ?? [];
-      q.push({ amount: s.bought.amount, inrPerToken: valueInr / s.bought.amount, acquiredOn: when });
+      q.push({ amount: s.bought.amount, inrPerToken: valueInr / s.bought.amount, acquiredOn: when, source: "fifo" });
       lots.set(s.bought.mint, q);
     }
   }

@@ -13,6 +13,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { advanceTaxSchedule, fyOf, toEfilingCsv, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
@@ -26,10 +27,14 @@ interface Props {
   coveredTo: string;
   costs: Record<string, CostEntry>;
   onCost: (mint: string, value: number) => void;
-  onEstimate: () => void;
+  /** market estimates for missing purchase prices are loading */
   estimating: boolean;
-  /** false once every unknown token has been tried (the rest had no market price) */
-  canEstimate: boolean;
+  /** the report shown uses those estimates */
+  usingEstimates: boolean;
+  canUseEstimates: boolean;
+  onToggleEstimates: () => void;
+  /** tax if every token with no known purchase counted as free: the upper bound */
+  strictTaxInr: number;
   canSign: boolean;
   signerName?: string;
   onSign: () => void;
@@ -104,9 +109,11 @@ export default function Results({
   coveredTo,
   costs,
   onCost,
-  onEstimate,
   estimating,
-  canEstimate,
+  usingEstimates,
+  canUseEstimates,
+  onToggleEstimates,
+  strictTaxInr,
   canSign,
   signerName,
   onSign,
@@ -155,6 +162,17 @@ export default function Results({
                     {assumedTax >= 1 && <Badge variant="warning" label={`${inr(assumedTax)} from tokens counted as free`} />}
                   </HStack>
                 )}
+                {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && (
+                  <Text color="secondary">
+                    If every token we can&apos;t trace counted as free, the strictest reading, it would be {inr(strictTaxInr)}.
+                  </Text>
+                )}
+                {estimating && (
+                  <HStack gap={2} vAlign="center">
+                    <Spinner size="sm" />
+                    <Text color="secondary">Looking up market prices for tokens with no purchase in the history. Busy wallets take up to a minute…</Text>
+                  </HStack>
+                )}
               </VStack>
             ) : (
               <VStack gap={2}>
@@ -194,22 +212,24 @@ export default function Results({
             title={
               stillUnknown > 0
                 ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
-                : `Purchase prices filled in for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
+                : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
             }
             description={
               stillUnknown > 0
-                ? "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts. Until they have a price they count as free (₹0 cost), which makes your tax higher. Let us estimate from the market price when each one arrived, or type what you really paid."
-                : "Each estimate is the market price when the token arrived in your wallet. If you know what you really paid, type it in: it replaces the estimate."
+                ? "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts. Without a price they count as free (₹0 cost), which makes your tax higher. Type what you really paid per token and everything updates."
+                : "These came into the wallet without a swap we can see. Each transfer in is priced at the market on the day it arrived; anything with no transfer record (like SOL) uses the lowest price between your first activity and the sale, so your tax is never understated. Know what you really paid? Type it in and it replaces the estimate."
             }
             collapsible={{ defaultIsOpen: true }}
           >
             <VStack gap={4} padding={4}>
-              {stillUnknown > 0 && canEstimate && (
+              {canUseEstimates && (
                 <HStack gap={3} vAlign="center" wrap="wrap">
-                  <Button variant="primary" label="Estimate from market prices" isLoading={estimating} onClick={onEstimate} />
-                  <Text type="supporting" color="secondary">
-                    Uses Coingecko&apos;s record of when each token arrived in your wallet, and its price that day. Busy wallets take up to a minute.
-                  </Text>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    label={usingEstimates ? "Count them as free instead (strictest)" : "Use market estimates"}
+                    onClick={onToggleEstimates}
+                  />
                 </HStack>
               )}
               {unknownShown.map((u) => {
@@ -220,6 +240,9 @@ export default function Results({
                       <Text weight="semibold">{u.symbol}</Text>
                       <Text type="supporting" color="secondary">
                         {qty(u.amount)} sold for {inr(u.considerationInr)}
+                      </Text>
+                      <Text type="supporting" color="secondary">
+                        {c ? "Your price" : u.source === "estimate" ? "Estimated from market prices" : "No price: counted as free"}
                       </Text>
                     </VStack>
                     <VStack gap={1}>
@@ -235,11 +258,6 @@ export default function Results({
                         hasClear
                         formatValue={(v) => (v >= 1 ? v.toFixed(2) : v.toPrecision(4))}
                       />
-                      {c?.kind === "estimate" && c.note && (
-                        <Text type="supporting" color="secondary">
-                          Estimate: {c.note}
-                        </Text>
-                      )}
                     </VStack>
                   </HStack>
                 );

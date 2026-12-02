@@ -15,8 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
-import { computeReport, fyOf, istDate, toScheduleVdaCsv, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
-import { basisText, type Estimate } from "@/lib/estimate";
+import { computeReport, fyOf, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -67,9 +66,10 @@ export default function ReportApp() {
   const [error, setError] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
   const [costs, setCosts] = useState<Record<string, CostEntry>>({});
+  // Market evidence for tokens with no purchase in the history; fetched right after each report.
+  const [estimates, setEstimates] = useState<Estimates | null>(null);
   const [estimating, setEstimating] = useState(false);
-  // Tokens already sent for estimating; ones with no market price stay unknown instead of being retried.
-  const [tried, setTried] = useState<Set<string>>(new Set());
+  const [useEstimates, setUseEstimates] = useState(true);
   const [signed, setSigned] = useState<{ report: TaxReport; proof: Proof } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
@@ -79,7 +79,12 @@ export default function ReportApp() {
         .map(([mint, c]) => ({ mint, inrPerToken: c.inr, kind: c.kind, acquiredOn: c.acquiredOn, note: c.note })),
     [costs],
   );
-  const report = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
+  const report = useMemo(
+    () => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts, useEstimates ? (estimates ?? undefined) : undefined) : null),
+    [data, manualCosts, estimates, useEstimates],
+  );
+  // The strictest figure: every token with no known purchase counted as free. An upper bound.
+  const strictReport = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
   // A signature covers one exact report; any change to the numbers drops it.
   const proof = signed && signed.report === report ? signed.proof : null;
 
@@ -94,21 +99,22 @@ export default function ReportApp() {
     }
   }
 
-  async function run() {
-    const wallets = addresses.map((a) => a.trim()).filter(Boolean);
+  async function run(override?: string[]) {
+    const wallets = (override ?? addresses).map((a) => a.trim()).filter(Boolean);
     if (!wallets.length) return setError("Connect a wallet or paste a Solana address.");
     setLoading(true);
     setError("");
     setData(null);
     setCosts({});
-    setTried(new Set());
+    setEstimates(null);
     try {
       const q = new URLSearchParams({ wallets: wallets.join(","), fy, history });
       const res = await fetch(`/api/report?${q}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+      const body: ApiData = await res.json();
+      if (!res.ok) throw new Error((body as unknown as { error?: string }).error ?? `Request failed (${res.status})`);
       setData(body);
       requestAnimationFrame(() => document.getElementById("results")?.scrollIntoView({ behavior: "smooth" }));
+      void fetchEstimates(body);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -116,31 +122,24 @@ export default function ReportApp() {
     }
   }
 
-  /** Fill missing purchase prices with the market price when each token arrived (see src/lib/estimate.ts). */
-  async function onEstimate() {
-    if (!data || !report) return;
-    // The biggest still-unpriced tokens first; each click works through the next 25.
-    const mints = report.unknownCost.filter((u) => u.source === "unknown" && !tried.has(u.mint)).map((u) => u.mint).slice(0, 25);
-    if (!mints.length) return;
+  /** Ask for market evidence on every token sold with no purchase in the history (see Estimates in tax.ts). */
+  async function fetchEstimates(d: ApiData) {
+    const strict = computeReport(d.swaps, d.rates, d.fy);
+    const mints = strict.unknownCost.map((u) => u.mint).slice(0, 40); // biggest first
+    if (!mints.length || !d.swaps.length) return;
     setEstimating(true);
-    setError("");
     try {
-      const q = new URLSearchParams({ wallets: data.wallets.join(","), mints: mints.join(","), from: data.from, to: data.to });
+      const first = d.swaps.reduce((m, s) => (s.time < m ? s.time : m), d.swaps[0].time);
+      const q = new URLSearchParams({ wallets: d.wallets.join(","), mints: mints.join(","), from: d.from, to: d.to, first });
       const res = await fetch(`/api/estimate?${q}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
-      setTried((prev) => new Set([...prev, ...mints]));
-      setCosts((prev) => {
-        const next = { ...prev };
-        for (const e of body.estimates as Estimate[]) {
-          if (e.inrPerToken === null || next[e.mint]?.kind === "user") continue;
-          const day = istDate(e.at);
-          next[e.mint] = { inr: e.inrPerToken, kind: "estimate", acquiredOn: day, note: basisText(e.basis, day) };
-        }
-        return next;
-      });
+      // A transfer inside a swap transaction is the swap itself, already counted: keep only real arrivals.
+      const swapTxs = new Set(d.swaps.map((s) => s.txHash));
+      const lots = (body.lots as (Estimates["lots"][number] & { txHash: string })[]).filter((l) => !swapTxs.has(l.txHash));
+      setEstimates({ lots, series: body.series, firstActivity: body.firstActivity });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not estimate prices.");
+      setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Unknown tokens count as free.`);
     } finally {
       setEstimating(false);
     }
@@ -150,8 +149,8 @@ export default function ReportApp() {
     if (!connected || !report) return;
     setError("");
     try {
-      const csv = toScheduleVdaCsv(report);
-      const message = proofMessage(connected.address, report.fy, await sha256Hex(csv), new Date());
+      const hashes = [await sha256Hex(toEfilingCsv(report)), await sha256Hex(toScheduleVdaCsv(report))];
+      const message = proofMessage(connected.address, report.fy, hashes, new Date());
       const sig = await signMessage(connected.wallet, connected.account, message);
       setSigned({ report, proof: { message, address: connected.address, signature: bs58.encode(sig) } });
     } catch (e) {
@@ -165,7 +164,7 @@ export default function ReportApp() {
     setAnchoring(true);
     setError("");
     try {
-      const memo = anchorMemo(report.fy, await sha256Hex(toScheduleVdaCsv(report)));
+      const memo = anchorMemo(report.fy, await sha256Hex(toEfilingCsv(report)));
       const sig = await sendMemo(connected.wallet, connected.account, memo);
       setSigned({ report, proof: { ...proof, anchorTx: sig } });
     } catch (e) {
@@ -229,7 +228,7 @@ export default function ReportApp() {
                   description={i === 0 ? "In Phantom or Solflare, tap your account name to copy it. It starts with letters and numbers, about 44 long." : undefined}
                   value={a}
                   onChange={(v) => setAddresses((prev) => prev.map((x, j) => (j === i ? v : x)))}
-                  onEnter={run}
+                  onEnter={() => void run()}
                   placeholder="Paste a Solana address, e.g. 7xKX…gAsU"
                   hasClear
                   hasSpellCheck={false}
@@ -244,7 +243,17 @@ export default function ReportApp() {
                   <Button variant="ghost" size="sm" label="Remove last" onClick={() => setAddresses((p) => p.slice(0, -1))} />
                 )}
                 {SAMPLES.map((s) => (
-                  <Button key={s.address} variant="ghost" size="sm" label={s.label} onClick={() => setAddresses([s.address])} />
+                  <Button
+                    key={s.address}
+                    variant="secondary"
+                    size="sm"
+                    label={s.label}
+                    isDisabled={loading}
+                    onClick={() => {
+                      setAddresses([s.address]);
+                      void run([s.address]);
+                    }}
+                  />
                 ))}
               </HStack>
             </VStack>
@@ -279,7 +288,7 @@ export default function ReportApp() {
               />
             </VStack>
 
-            <Button variant="primary" size="lg" label={loading ? "Reading your swaps…" : "Work out my tax"} isLoading={loading} onClick={run} width="100%" />
+            <Button variant="primary" size="lg" label={loading ? "Reading your swaps…" : "Work out my tax"} isLoading={loading} onClick={() => void run()} width="100%" />
             {error && <Banner status="error" title={error} collapsible={false} />}
           </VStack>
         </Card>
@@ -294,9 +303,11 @@ export default function ReportApp() {
             coveredTo={data.to}
             costs={costs}
             onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
-            onEstimate={onEstimate}
             estimating={estimating}
-            canEstimate={report.unknownCost.some((u) => u.source === "unknown" && !tried.has(u.mint))}
+            usingEstimates={useEstimates && !!estimates}
+            canUseEstimates={!!estimates}
+            onToggleEstimates={() => setUseEstimates((u) => !u)}
+            strictTaxInr={strictReport?.totals.totalTaxInr ?? 0}
             canSign={canSign}
             signerName={connected?.wallet.name}
             onSign={onSign}
