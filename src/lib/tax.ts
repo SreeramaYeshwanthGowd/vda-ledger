@@ -329,6 +329,33 @@ export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
   ].map((i) => ({ ...i, cumulativeInr: round2(totalTaxInr * i.share) }));
 }
 
+/** 2025-06-01 -> 01/06/2025, the date format of the ITR utility. */
+const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+/**
+ * Schedule VDA exactly as the ITR form lays it out: the seven columns, dates as DD/MM/YYYY,
+ * whole rupees, and income of 0 ("nil") for a loss. Rows whose acquisition date is unknown
+ * leave that cell blank so it can't be filed by mistake; the CA fills it in.
+ */
+export function toEfilingCsv(report: TaxReport): string {
+  const head = [
+    "Sl. No.",
+    "Date of Acquisition",
+    "Date of Transfer",
+    "Head under which income to be taxed (Business Income/Capital Gain)",
+    "Cost of Acquisition",
+    "Consideration Received",
+    "Income from transfer of VDA (enter nil in case of loss)",
+  ];
+  const lines = report.rows.map((r, i) => {
+    const cost = Math.round(r.costInr);
+    const consideration = Math.round(r.considerationInr);
+    return [i + 1, r.acquiredOn ? ddmmyyyy(r.acquiredOn) : "", ddmmyyyy(r.transferredOn), "Capital Gain", cost, consideration, Math.max(0, consideration - cost)].join(",");
+  });
+  const total = report.rows.reduce((a, r) => a + Math.max(0, Math.round(r.considerationInr) - Math.round(r.costInr)), 0);
+  return [head.map((h) => `"${h}"`).join(","), ...lines, `,,,,,Total,${total}`].join("\n");
+}
+
 /** Schedule VDA rows as CSV, one line per disposal (split by purchase lot). */
 export function toScheduleVdaCsv(report: TaxReport): string {
   const head = [
@@ -373,5 +400,5 @@ export function toScheduleVdaCsv(report: TaxReport): string {
       .map(esc)
       .join(","),
   );
-  return [head.join(","), ...lines].join("\n");
+  return [head.join(","), ...lines, "", "Price and trade data by Coingecko API (https://www.coingecko.com/en/api)"].join("\n");
 }

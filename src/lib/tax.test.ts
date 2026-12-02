@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceTaxSchedule, computeReport, fyBounds, fyOf, istDate, rateAt, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
+import { advanceTaxSchedule, computeReport, fyBounds, fyOf, istDate, rateAt, toEfilingCsv, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
 
 const USDC = { mint: "USDC", symbol: "USDC" };
 const BONK = { mint: "BONK", symbol: "BONK" };
@@ -148,6 +148,13 @@ describe("outputs", () => {
     const lines = csv.split("\n");
     expect(lines[0]).toContain("Date of acquisition");
     expect(lines[1].startsWith("1,Unknown,2025-08-01,Capital Gain,0.00,8000.00,8000.00,BONK")).toBe(true);
+
+    const efile = toEfilingCsv(computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 5.4, acquiredOn: "2024-11-01" }])).split("\n");
+    expect(efile[0].split('","')).toHaveLength(7);
+    expect(efile[1]).toBe("1,01/11/2024,01/08/2025,Capital Gain,5400,8000,2600");
+    expect(efile[2]).toBe(",,,,,Total,2600");
+    const unknownDate = toEfilingCsv(computeReport(swaps, flat, "2025-26")).split("\n")[1];
+    expect(unknownDate.startsWith("1,,01/08/2025")).toBe(true);
 
     const sched = advanceTaxSchedule("2026-27", 10000);
     expect(sched.map((s) => s.due)).toEqual(["2026-06-15", "2026-09-15", "2026-12-15", "2027-03-15"]);

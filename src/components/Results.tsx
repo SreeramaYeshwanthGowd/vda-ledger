@@ -13,7 +13,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
-import { advanceTaxSchedule, fyOf, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
+import { advanceTaxSchedule, fyOf, toEfilingCsv, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
@@ -143,7 +143,7 @@ export default function Results({
                   You owe about {inr(t.totalTaxInr)}
                 </Heading>
                 <Text type="large" color="secondary">
-                  That is 30% of {inr(t.incomeInr)} in taxable gains, plus 4% cess of {inr(t.cessInr)}.
+                  That is 30% of {inr(t.incomeInr)} in taxable gains, plus a 4% cess (a small extra tax on the tax) of {inr(t.cessInr)}.
                 </Text>
                 {(assumedTax >= 1 || estimatedTax >= 1) && (
                   <HStack gap={2} wrap="wrap">
@@ -308,19 +308,29 @@ export default function Results({
       </Level>
 
       {/* The deliverable. */}
-      <Level n={3} title="Your Schedule VDA" hint={`${report.rows.length} lines, one per sale and purchase lot. This is what goes in your income-tax return.`}>
+      <Level
+        n={3}
+        title="Your Schedule VDA"
+        hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${report.rows.length} lines, one per sale and the purchase it's matched to.`}
+      >
         <Grid columns={{ minWidth: 340 }} gap={4}>
           <Card padding={5}>
             <VStack gap={3}>
               <Heading level={3}>Download</Heading>
               <Text color="secondary">
-                A CSV with the columns the ITR asks for: dates of acquisition and transfer, cost, consideration and income. Hand it to your CA or copy it into the
-                return.
+                The ITR file has Schedule VDA&apos;s seven columns exactly as the form lays them out (DD/MM/YYYY dates, whole rupees, nil for a loss), ready to copy into
+                the return. The detailed file adds the token, amount, how each cost was found and a link to every transaction, for your CA.
               </Text>
               <HStack gap={2} wrap="wrap" className="print:hidden">
-                <Button variant="primary" label="Download CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
-                <Button variant="secondary" label="Print / save PDF" onClick={() => window.print()} />
+                <Button variant="primary" label="Download for ITR" onClick={() => download(`${fileBase}-itr.csv`, toEfilingCsv(report), "text/csv")} />
+                <Button variant="secondary" label="Detailed CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
+                <Button variant="ghost" label="Print / save PDF" onClick={() => window.print()} />
               </HStack>
+              {report.rows.some((r) => !r.acquiredOn) && (
+                <Text type="supporting" color="secondary">
+                  Lines with no known purchase date have that cell left blank. Estimate or enter the missing prices above to fill them.
+                </Text>
+              )}
             </VStack>
           </Card>
 
