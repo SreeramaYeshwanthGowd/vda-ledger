@@ -5,7 +5,7 @@ import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyOf } from "@/lib/tax";
 import { esc, tg, webhookSecret, type Update } from "@/lib/telegram";
-import { recordReport } from "@/lib/stats";
+import { readStats, recordReport } from "@/lib/stats";
 
 export const maxDuration = 60;
 
@@ -16,6 +16,8 @@ const HELP = [
   "",
   "For another year, add it after the address, e.g. <code>&lt;address&gt; 2025-26</code>.",
   "Read-only: nothing is signed and no funds move. Not tax advice.",
+  "",
+  "/stats shows how many people use VDA Ledger.",
 ].join("\n");
 
 /**
@@ -49,7 +51,31 @@ export async function POST(req: NextRequest) {
   return new Response("ok");
 }
 
+/** /stats: the same live numbers as the website's usage page. */
+async function statsReply(chatId: number, origin: string) {
+  const s = await readStats();
+  const lines = s.enabled
+    ? [
+        "<b>VDA Ledger usage</b>",
+        `${s.wallets} different wallets checked`,
+        `· website ${s.byChannel.web}, Telegram ${s.byChannel.telegram}, blink ${s.byChannel.blink}`,
+        `${s.telegramUsers} people have used this bot`,
+        `${s.proofs.length} reports recorded on Solana, each checkable on Solscan`,
+        `${s.shares.length} results shared`,
+        "",
+        "Sample wallets aren't counted.",
+      ]
+    : ["Usage counting isn't switched on yet."];
+  await tg("sendMessage", {
+    chat_id: chatId,
+    text: lines.join("\n"),
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [[{ text: "See the usage page", url: `${origin}/stats` }]] },
+  });
+}
+
 async function reply(chatId: number, text: string, origin: string, isPrivate: boolean) {
+  if (/^\/stats(@\w+)?\b/i.test(text)) return statsReply(chatId, origin);
   const address = text.split(/\s+/).find(isAddress);
   if (!address) {
     // In private chats, explain; in groups, only when spoken to with a /command.
