@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Card } from "@astryxdesign/core/Card";
@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
+import { Text } from "@astryxdesign/core/Text";
 import { hashesInMessage, sha256Hex, verifyProof, type Proof } from "@/lib/proof";
 import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
@@ -15,13 +16,44 @@ type Result = { ok: boolean; lines: string[] };
 
 const single = (f: File | File[] | null) => (Array.isArray(f) ? (f[0] ?? null) : f);
 
+// A real proof made with the app, so anyone can see a verification without having one.
+// The button only shows up once these files exist in public/sample/.
+const SAMPLE_PROOF = "/sample/proof.json";
+const SAMPLE_CSV = "/sample/schedule-vda-itr.csv";
+
 export default function VerifyForm() {
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofText, setProofText] = useState("");
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [hasSample, setHasSample] = useState(false);
+  const [checking, setChecking] = useState(false);
 
-  async function check() {
+  useEffect(() => {
+    fetch(SAMPLE_PROOF, { method: "HEAD" })
+      .then((r) => setHasSample(r.ok))
+      .catch(() => setHasSample(false));
+  }, []);
+
+  async function trySample() {
+    const [proof, csv] = await Promise.all([fetch(SAMPLE_PROOF).then((r) => r.text()), fetch(SAMPLE_CSV).then((r) => (r.ok ? r.text() : null))]);
+    const file = csv === null ? null : new File([csv], "schedule-vda-itr.csv", { type: "text/csv" });
+    setProofFile(null);
+    setProofText(proof);
+    setCsvFile(file);
+    await check(proof, file);
+  }
+
+  async function check(text = proofText, csv = csvFile) {
+    setChecking(true);
+    try {
+      await runCheck(text, csv);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function runCheck(proofText: string, csvFile: File | null) {
     let p: Proof;
     try {
       p = JSON.parse(proofText);
@@ -59,6 +91,14 @@ export default function VerifyForm() {
   return (
     <Card padding={6}>
       <VStack gap={5}>
+        {hasSample && (
+          <HStack gap={3} vAlign="center" wrap="wrap">
+            <Button variant="secondary" label="Try a sample proof" onClick={() => void trySample()} isDisabled={checking} />
+            <Text type="supporting" color="secondary">
+              Loads a real report and proof made with this app, then checks the signature, the file and the record on Solana.
+            </Text>
+          </HStack>
+        )}
         <FileInput
           label="Proof file (.json)"
           accept=".json,application/json"
@@ -93,7 +133,7 @@ export default function VerifyForm() {
           }}
         />
         <HStack>
-          <Button variant="primary" label="Verify" onClick={check} isDisabled={!proofText.trim()} />
+          <Button variant="primary" label="Verify" onClick={() => void check()} isLoading={checking} isDisabled={!proofText.trim()} />
         </HStack>
         {result && (
           <Banner status={result.ok ? "success" : "error"} title={result.ok ? "Verified" : "Not verified"} description={result.lines.join(" ")} collapsible={false} />
