@@ -13,12 +13,12 @@ export const maxDuration = 60;
  * `?fy=` and answers with the result as the next card, with a button to the full report.
  * Nothing is signed and no SOL is needed.
  */
-export function GET(req: NextRequest) {
+export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const [current, previous] = fyOptions(fyOf(new Date()), 2);
   const action: Action = {
     type: "action",
-    icon: cardUrl(origin),
+    icon: await cardUrl(origin),
     title: "How much crypto tax do you owe in India?",
     description:
       "Every swap on Solana is a taxable sale in India, even token to token, and the profit is taxed at 30%. Connect your wallet to see your tax for the year, priced in rupees at the moment of each swap. Read-only: nothing is signed and no funds move.",
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       report.swapsInYear === 0
         ? {
             type: "action",
-            icon: cardUrl(origin, { fy, taxInr: 0, gainsInr: 0, swaps: 0 }),
+            icon: await cardUrl(origin, { fy, taxInr: 0, gainsInr: 0, swaps: 0 }),
             title: `No swaps found in FY ${fy}`,
             description: "We found no trades from this wallet in Solana apps this year, so there's nothing to report. Using another wallet too? Add it on the website.",
             label: "Open VDA Ledger",
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
           }
         : {
             type: "action",
-            icon: cardUrl(origin, { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear }),
+            icon: await cardUrl(origin, { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear }),
             title: t.totalTaxInr > 0 ? `You owe about ${inr(t.totalTaxInr)} for FY ${fy}` : `No tax due on your swaps in FY ${fy}`,
             description: [
               t.totalTaxInr > 0

@@ -28,6 +28,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
           endContent={
             <HStack gap={1}>
               <Button variant="ghost" size="sm" label="How it works" href="/#how" />
+              <Button variant="ghost" size="sm" label="Blink" href="/blink" />
               <Button variant="ghost" size="sm" label="Verify a report" href="/verify" />
             </HStack>
           }

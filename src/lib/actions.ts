@@ -33,9 +33,32 @@ export interface Action {
   links?: { actions: LinkedAction[] };
 }
 
-/** The card image for a result. Only numbers go in the URL, so the image can't be made to say anything else. */
-export function cardUrl(origin: string, r?: { fy: string; taxInr: number; gainsInr: number; swaps: number }): string {
+/**
+ * Signs a result card's numbers, so nobody can hand-edit the URL into "VDA Ledger says I owe ₹0".
+ * The key is derived from a server secret that already exists, so there's nothing extra to configure.
+ */
+async function cardSig(query: string): Promise<string> {
+  const secret = process.env.CARD_SECRET ?? process.env.COINGECKO_API_KEY ?? "dev";
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(`vda-ledger-card:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(query)));
+  return [...mac.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const cardQuery = (r: { fy: string; taxInr: number; gainsInr: number; swaps: number }) =>
+  new URLSearchParams({ fy: r.fy, tax: String(Math.round(r.taxInr)), gains: String(Math.round(r.gainsInr)), swaps: String(r.swaps) }).toString();
+
+/** The card image: the question with no result, or a signed result. */
+export async function cardUrl(origin: string, r?: { fy: string; taxInr: number; gainsInr: number; swaps: number }): Promise<string> {
   if (!r) return `${origin}/api/actions/tax/card`;
-  const q = new URLSearchParams({ fy: r.fy, tax: String(Math.round(r.taxInr)), gains: String(Math.round(r.gainsInr)), swaps: String(r.swaps) });
-  return `${origin}/api/actions/tax/card?${q}`;
+  const q = cardQuery(r);
+  return `${origin}/api/actions/tax/card?${q}&sig=${await cardSig(q)}`;
+}
+
+/** True if the card's numbers were produced by this server. */
+export async function cardIsSigned(params: URLSearchParams): Promise<boolean> {
+  const [fy, tax, gains, swaps, sig] = ["fy", "tax", "gains", "swaps", "sig"].map((k) => params.get(k) ?? "");
+  if (!sig) return false;
+  const q = new URLSearchParams({ fy, tax, gains, swaps }).toString();
+  return sig === (await cardSig(q));
 }

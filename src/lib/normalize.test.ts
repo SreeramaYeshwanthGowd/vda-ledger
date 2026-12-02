@@ -76,6 +76,22 @@ describe("toSwaps", () => {
     expect(solSold).toBeCloseTo(1, 9);
   });
 
+  it("values a swap by its stablecoin side, even when both sides look reliable", () => {
+    // Real case (tx 3hh1…): one leg missing from the feed left 450 USDC "buying" $51 of SOL and ZEC.
+    const trades = [trade("tx7", USDC, WSOL, 225.27, 0.225, 1.0001, 113.4), trade("tx7", USDC, "ZEC", 225.16, 0.017, 1.0001, 1478.6)];
+    const { swaps } = toSwaps("W", trades, new Map());
+    const total = swaps.reduce((s, x) => s + (x.valueUsd ?? 0), 0);
+    expect(total).toBeCloseTo(450.47, 1);
+    // Real case (tx 2wsB…): 120.14 USDC for a memecoin the feed priced at $129.33. A dollar is a dollar.
+    const { swaps: s2 } = toSwaps("W", [trade("tx8", USDC, "ZINU", 120.142, 17_598_377, 1, 0.00000735)], new Map());
+    expect(s2[0].valueUsd).toBeCloseTo(120.142, 3);
+  });
+
+  it("treats a stablecoin with a missing price as $1", () => {
+    const { swaps } = toSwaps("W", [trade("tx9", "BONK", USDC, 1_000_000, 25, 0, 0)], new Map());
+    expect(swaps[0].valueUsd).toBeCloseTo(25, 6);
+  });
+
   it("skips a round trip where nothing is clearly given up", () => {
     const { swaps, stats } = toSwaps("W", [trade("tx6", WSOL, "X", 1, 10, 150, 15), trade("tx6", "X", WSOL, 10, 1, 15, 150)], new Map());
     expect(swaps).toHaveLength(0);

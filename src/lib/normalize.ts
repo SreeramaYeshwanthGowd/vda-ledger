@@ -25,6 +25,7 @@ export const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 /** Deep, well-priced markets: when the two sides of a swap disagree, trust these. */
 const RELIABLE = new Set([WSOL, USDC, USDT]);
+const STABLE = new Set([USDC, USDT]);
 /** If what you gave and what you got differ in USD value by more than this factor, one price is wrong. */
 const MISMATCH = 3;
 
@@ -52,8 +53,8 @@ export interface NormalizeStats {
 // Raw trades -> the swaps the wallet actually made, one transaction at a time:
 // 1. drop duplicate rows (same pool/tokens/amounts, different id)
 // 2. net each token, so SOL -> USDC -> BONK (or a route split over two pools) becomes SOL -> BONK
-// 3. value it by what was received; if the two sides disagree by >3x, trust the SOL/USDC/USDT
-//    side (or the lower value) and flag it
+// 3. value it by the most trustworthy side: USDC/USDT, then SOL, then what was received.
+//    If the two sides disagree by >3x, flag it
 export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<string, string>): { swaps: Swap[]; stats: NormalizeStats } {
   const stats: NormalizeStats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0 };
   const byTx = new Map<string, WalletTrade[]>();
@@ -107,14 +108,32 @@ export function toSwaps(wallet: string, trades: WalletTrade[], symbols: Map<stri
       continue;
     }
 
+    // A stablecoin is worth about $1 whatever the feed says; a missing or odd price is replaced with $1.
+    for (const l of [...sold, ...bought]) {
+      if (STABLE.has(l.mint) && !(l.price > 0.8 && l.price < 1.2)) {
+        l.price = 1;
+        l.usd = l.amount;
+      }
+    }
     const vSold = sold.reduce((a, s) => a + s.usd, 0);
     const vBought = bought.reduce((a, b) => a + b.usd, 0);
     const flags: SwapFlag[] = [];
-    let value = vBought || vSold;
-    if (vSold > 0 && vBought > 0 && Math.max(vSold, vBought) / Math.min(vSold, vBought) > MISMATCH) {
+    const all = (legs: { mint: string }[], set: Set<string>) => legs.every((l) => set.has(l.mint));
+    const mismatch = vSold > 0 && vBought > 0 && Math.max(vSold, vBought) / Math.min(vSold, vBought) > MISMATCH;
+    // Value by the side whose price can be trusted most: stablecoins, then SOL, then what was received.
+    // Real case: Coingecko missed one leg of a route, leaving "450 USDC -> 0.225 SOL + ZEC"; on chain
+    // the wallet got 3.92 SOL (about $450). The stablecoin side had the right value; the lower side didn't.
+    let value: number;
+    if (all(bought, STABLE) && vBought > 0) value = vBought;
+    else if (all(sold, STABLE) && vSold > 0) value = vSold;
+    else if (all(bought, RELIABLE) && vBought > 0) value = vBought;
+    else if (all(sold, RELIABLE) && vSold > 0) value = vSold;
+    else if (mismatch) {
       const soldReliable = sold.some((s) => RELIABLE.has(s.mint));
       const boughtReliable = bought.some((b) => RELIABLE.has(b.mint));
       value = soldReliable && !boughtReliable ? vSold : boughtReliable && !soldReliable ? vBought : Math.min(vSold, vBought);
+    } else value = vBought || vSold;
+    if (mismatch) {
       flags.push("repriced");
       stats.repriced++;
     }

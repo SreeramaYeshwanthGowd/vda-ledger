@@ -117,6 +117,12 @@ export default function ReportApp() {
     }
   }
 
+  // Bring a new report into view once it has rendered (not on later updates of the same report).
+  const reportId = data?.generatedAt;
+  useEffect(() => {
+    if (reportId) document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [reportId]);
+
   // A link like /?wallet=<address>&fy=2026-27 (the blink's "open the full report") runs the report straight away.
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -148,7 +154,6 @@ export default function ReportApp() {
       const body: ApiData = await res.json();
       if (!res.ok) throw new Error((body as unknown as { error?: string }).error ?? `Request failed (${res.status})`);
       setData(body);
-      requestAnimationFrame(() => document.getElementById("results")?.scrollIntoView({ behavior: "smooth" }));
       void fetchEstimates(body);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");

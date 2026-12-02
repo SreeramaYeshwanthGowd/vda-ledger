@@ -285,7 +285,7 @@ export function computeReport(
         if (p.source === "fifo") continue;
         const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0, source: p.source };
         u.amount += p.amount;
-        u.considerationInr += valueInr * (p.amount / s.sold.amount);
+        u.considerationInr += Math.round(valueInr * (p.amount / s.sold.amount)); // rounded like the rows, so the totals agree
         if (p.source === "unknown" || (p.source === "manual" && u.source === "estimate")) u.source = p.source;
         unknown.set(s.sold.mint, u);
       }

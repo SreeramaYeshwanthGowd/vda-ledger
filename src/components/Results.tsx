@@ -131,10 +131,13 @@ export default function Results({
   const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
   const confirmedTax = Math.max(0, t.totalTaxInr - assumedTax - estimatedTax);
   const stillUnknown = report.unknownCost.filter((u) => u.source === "unknown").length;
+  const estimatedCount = report.unknownCost.filter((u) => u.source === "estimate").length;
+  // Tokens still counted as free first: those are the ones worth typing a price for.
+  const needsPrice = [...report.unknownCost].sort((a, b) => Number(b.source === "unknown") - Number(a.source === "unknown"));
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
 
   const [showAllUnknown, setShowAllUnknown] = useState(false);
-  const unknownShown = showAllUnknown ? report.unknownCost : report.unknownCost.slice(0, 5);
+  const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
 
   const [showAllTokens, setShowAllTokens] = useState(false);
   const fullTree = useMemo(() => buildTree(report), [report]);
@@ -146,7 +149,22 @@ export default function Results({
       <Level n={1} title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${report.swapsInYear} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
         <Card padding={6} elevation="low">
           <VStack gap={5}>
-            {t.totalTaxInr > 0 ? (
+            {t.totalTaxInr > 0 && estimating ? (
+              // Until estimates arrive, tokens with no visible purchase count as free, so this is only a ceiling.
+              <VStack gap={2}>
+                <Heading level={3} type="display-2">
+                  Working out what you paid…
+                </Heading>
+                <Text type="large" color="secondary">
+                  Some tokens came into this wallet without a swap we can see. Counting them as free, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
+                  up market prices to get the real figure; busy wallets take up to a minute.
+                </Text>
+                <HStack gap={2} vAlign="center">
+                  <Spinner size="sm" />
+                  <Text color="secondary">Looking up prices…</Text>
+                </HStack>
+              </VStack>
+            ) : t.totalTaxInr > 0 ? (
               <VStack gap={2}>
                 <Heading level={3} type="display-2">
                   You owe about {inr(t.totalTaxInr)}
@@ -165,12 +183,6 @@ export default function Results({
                   <Text color="secondary">
                     If every token we can&apos;t trace counted as free, the strictest reading, it would be {inr(strictTaxInr)}.
                   </Text>
-                )}
-                {estimating && (
-                  <HStack gap={2} vAlign="center">
-                    <Spinner size="sm" />
-                    <Text color="secondary">Looking up market prices for tokens with no purchase in the history. Busy wallets take up to a minute…</Text>
-                  </HStack>
                 )}
               </VStack>
             ) : (
@@ -209,15 +221,22 @@ export default function Results({
           <Banner
             status={stillUnknown > 0 ? "warning" : "info"}
             title={
-              stillUnknown > 0
-                ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
-                : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
+              stillUnknown > 0 && estimatedCount > 0
+                ? `${report.unknownCost.length} tokens came in without a purchase we can see: ${estimatedCount} estimated, ${stillUnknown} counted as free`
+                : stillUnknown > 0
+                  ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
+                  : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
             }
-            description={
-              stillUnknown > 0
-                ? "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts. Without a price they count as free (₹0 cost), which makes your tax higher. Type what you really paid per token and everything updates."
-                : "These came into the wallet without a swap we can see. Each transfer in is priced at the market on the day it arrived; anything with no transfer record (like SOL) uses the lowest price between your first activity and the sale, so your tax is never understated. Know what you really paid? Type it in and it replaces the estimate."
-            }
+            description={[
+              "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
+              estimatedCount > 0
+                ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity, so your tax is never understated."
+                : "",
+              stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count as free (₹0 cost), which makes your tax higher." : "",
+              "Know what you really paid? Type it in per token and everything updates.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             collapsible={{ defaultIsOpen: true }}
           >
             <VStack gap={4} padding={4}>

@@ -1,18 +1,19 @@
 import type { NextRequest } from "next/server";
 import { ImageResponse } from "next/og";
 import { inr } from "@/lib/format";
+import { cardIsSigned } from "@/lib/actions";
 
 const SIZE = 640;
 const num = (v: string | null) => (v && /^\d{1,13}$/.test(v) ? Number(v) : null);
 
-/** The blink's picture: the question before you connect, your tax after. */
-export function GET(req: NextRequest) {
+/** The blink's picture: the question before you connect, your tax after. Unsigned numbers get the question. */
+export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
   const fy = /^\d{4}-\d{2}$/.test(p.get("fy") ?? "") ? p.get("fy") : null;
   const tax = num(p.get("tax"));
   const gains = num(p.get("gains"));
   const swaps = num(p.get("swaps"));
-  const result = fy && tax !== null && gains !== null && swaps !== null;
+  const result = fy && tax !== null && gains !== null && swaps !== null && (await cardIsSigned(p));
 
   return new ImageResponse(
     (
