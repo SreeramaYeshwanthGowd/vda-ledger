@@ -2,7 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { recordReport } from "@/lib/stats";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
 import { CoingeckoError } from "@/lib/coingecko";
-import { fyOptions, inr } from "@/lib/format";
+import { fyOptions, inr, qty } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyOf } from "@/lib/tax";
@@ -69,8 +69,8 @@ export async function POST(req: NextRequest) {
             title: t.totalTaxInr > 0 ? `You owe about ${inr(t.totalTaxInr)} for FY ${fy}` : `No tax due on your swaps in FY ${fy}`,
             description: [
               t.totalTaxInr > 0
-                ? `30% of ${inr(t.incomeInr)} in taxable gains from ${report.swapsInYear} swaps, plus a 4% cess.`
-                : `None of your ${report.swapsInYear} swaps made a gain. They still go in your return, with income of ₹0.`,
+                ? `30% of ${inr(t.incomeInr)} in taxable gains from ${qty(report.swapsInYear)} swaps, plus a 4% cess.`
+                : `None of your ${qty(report.swapsInYear)} swaps made a gain. They still go in your return, with income of ₹0.`,
               t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law doesn't allow that.` : "",
               estimated && estimatedTax >= 1 ? `${inr(estimatedTax)} of it uses estimated purchase prices; type in what you really paid on the website.` : "",
               failedMints > 0

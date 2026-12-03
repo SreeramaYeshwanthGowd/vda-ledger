@@ -1,57 +1,53 @@
-# VDA Ledger: 3-minute demo script
+# VDA Ledger: 2-minute demo script
 
-Record at 1280×800 with the busy-trader sample wallet. Each scene lists what to show, then what to say. Rough timings in brackets.
+The video is recorded automatically from the live site by a Playwright script (scene by scene, with the waits cut out), then a voiceover and two hand-recorded clips are added. Each scene lists what's on screen, then what to say. Timings match the recorded video.
 
-Before recording, send the busy-trader address to @vdaledger_bot once and run the sample on the site once. The first run of a busy wallet takes about 30 seconds; after that the data is cached and both answer in a few seconds.
+The sample wallet still trades, so its figures move a little every day. Say rounded numbers ("over five and a half lakh") rather than exact ones, so the voice never contradicts the screen.
 
-## 1. The problem [0:00–0:25]
+## 1. The problem [0:00–0:10]
 
 **Show:** the start page.
 
-**Say:** "In India, every crypto swap is a taxable sale: 30% on every gain, and losses don't count. Exchanges hand you a tax statement. Nobody does that for Solana. If you trade on Jupiter or Pump, you're on your own with hundreds of swaps and an ITR form. VDA Ledger fixes that in under a minute."
+**Say:** "In India, every crypto swap is a taxable sale. Thirty percent on every gain, and losses don't count. Exchanges hand you a tax statement. Nobody does that for Solana."
 
-## 2. One answer [0:25–0:55]
+## 2. One answer [0:10–0:28]
 
-**Show:** click "Try a busy memecoin trader".
+**Show:** click "Try a busy memecoin trader"; the answer appears.
 
-**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, 1,308 this year here, value each at its execution price and convert it to rupees. Where the feed got a route wrong, we re-read that transaction straight from Solana. Level one is the answer: about ₹5.6 lakh. And it's honest about how sure it is."
+**Say:** "Paste any wallet, or connect Phantom. We read every swap from Coingecko's onchain wallet data, over thirteen hundred this year here, and price each one in rupees at the moment it happened. Where the feed got a route wrong, we re-read that transaction straight from Solana. The answer: over five and a half lakh rupees."
 
-**Show:** point at the badges: certain, estimated, and counted as free.
+## 3. Handling the unknowns [0:28–0:47]
 
-## 3. Handling the unknowns [0:55–1:25]
+**Show:** the "Purchase prices estimated" banner, the strict figure, then a typed-in purchase price.
 
-**Show:** the "Purchase prices estimated" banner, then press "Count them as free instead".
+**Say:** "Many of this wallet's tokens came in from outside, so no swap shows what they cost. Counting them as free is the strictest reading: over ten lakh. Instead, each transfer in is priced on the day it arrived, so the tax is never understated. Know your real price? Type it in, and everything updates."
 
-**Say:** "A lot of this wallet's SOL and tokens came in from outside, so no swap shows what they cost. Counting them as free is the strictest reading: ₹10.3 lakh. Instead, every transfer in becomes a purchase priced on the day it arrived, and anything with no record uses the lowest price before the sale, so we never understate your tax. Know your real price? Type it in and everything recalculates."
+## 4. Zoom in [0:47–1:05]
 
-## 4. Zoom in [1:25–1:50]
+**Show:** expand a token, then a sale, then its purchase lots; hover a Solscan link.
 
-**Show:** scroll to level two, then open a token, then a sale.
+**Say:** "Level two shows where the number comes from. Each token opens into its sales, each sale into the purchases it used, oldest first, and every sale links to its Solana transaction."
 
-**Say:** "Level two is where the number comes from. Each token rolls up its sales, each sale rolls up the purchase lots it used, first in, first out, and every sale links to its Solana transaction. We checked 50 random swaps against the chain: every token amount matches exactly."
+## 5. File it [1:05–1:17]
 
-## 5. File it and prove it [1:50–2:25]
+**Show:** the Schedule VDA download, then (hand-recorded clip) Phantom signing the report and "Record on Solana".
 
-**Show:** level three; click "Download for ITR" and open the CSV.
+**Say:** "Level three is the deliverable: Schedule VDA, exactly as the ITR form lays it out, plus a detailed file for your CA. You can sign it with your wallet, and record its fingerprint on Solana."
 
-**Say:** "Level three is the deliverable: Schedule VDA exactly as the ITR form lays it out, plus a detailed version for your CA."
+## 6. Verify [1:17–1:29]
 
-**Show:** connect Phantom, then "Sign" and "Record on Solana", then the /verify page. "Record on Solana" needs a little SOL in the wallet; if it isn't there yet, record the rest and add this clip later.
+**Show:** `/verify`, "Try a sample proof": the result says Verified, with the mainnet record.
 
-**Say:** "And because a wallet address doesn't say who owns it, you sign the report with your wallet, and record its fingerprint on Solana in a memo transaction. Your CA drops the proof and CSV on the verify page and sees: signed by this wallet, this exact file, recorded on this date."
+**Say:** "Your CA checks it on the verify page: signed by this wallet, this exact file, recorded on Solana on this date."
 
-## 6. Take it where you trade [2:25–2:50]
+## 7. Take it where you trade [1:29–1:51]
 
-**Show:** back at level one, click "Share on X"; the post opens with the result card in its preview.
+**Show:** the signed share card, then the Solana Action preview at `/blink`, then (hand-recorded clip) @vdaledger_bot answering in Telegram.
 
-**Say:** "It goes where traders already are. One click shares your number as a card on X, signed by our server, so nobody can post a fake one."
+**Say:** "It goes where traders already are. Share your number as a card on X, signed, so nobody can fake one. Or get it straight from a link, as a Solana Action, or from our Telegram bot. Same answer, everywhere."
 
-**Show:** Telegram (desktop app, or phone mirrored): paste the wallet into @vdaledger_bot, and the card and breakdown come back.
-
-**Say:** "On Telegram, where Indian memecoin traders actually trade, paste a wallet into the bot and the same answer comes back, with a link to the full report. And on a phone, 'Open in Phantom' runs it inside your wallet."
-
-## 7. Close [2:50–3:00]
+## 8. Close [1:51–2:00]
 
 **Show:** the closing card (logo, live link, @vdaledger_bot). GitHub's diagram viewer doesn't render in the recorder, so the card stands in for the README diagram.
 
-**Say:** "Coingecko data drives every number. Solana checks it and proves it. On the web, X, Telegram and in your wallet, ready for the 15 December advance-tax deadline. VDA Ledger."
+**Say:** "Coingecko data drives every number. Solana checks it, and proves it. VDA Ledger. Ready for the fifteenth of December advance tax deadline."

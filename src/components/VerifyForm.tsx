@@ -9,10 +9,11 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Text } from "@astryxdesign/core/Text";
+import { Link } from "@astryxdesign/core/Link";
 import { checkProof, hashesInMessage, sha256Hex, type Proof } from "@/lib/proof";
 import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
-type Result = { ok: boolean; lines: string[] };
+type Result = { ok: boolean; lines: string[]; tx?: string };
 
 const single = (f: File | File[] | null) => (Array.isArray(f) ? (f[0] ?? null) : f);
 
@@ -88,7 +89,7 @@ export default function VerifyForm() {
         lines.push(check.ok ? `Recorded on Solana on ${when} (slot ${tx.slot}).` : `On-chain record: ${check.reason}`);
       }
     }
-    setResult({ ok: sigOk && fileOk && anchorOk, lines });
+    setResult({ ok: sigOk && fileOk && anchorOk, lines, tx: p.anchorTx && anchorOk ? p.anchorTx : undefined });
   }
 
   return (
@@ -140,6 +141,11 @@ export default function VerifyForm() {
         </HStack>
         {result && (
           <Banner status={result.ok ? "success" : "error"} title={result.ok ? "Verified" : "Not verified"} description={result.lines.join(" ")} collapsible={false} />
+        )}
+        {result?.tx && (
+          <Link href={`https://solscan.io/tx/${result.tx}`} isExternalLink>
+            See the record on Solscan
+          </Link>
         )}
       </VStack>
     </Card>

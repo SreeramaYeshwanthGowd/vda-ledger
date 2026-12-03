@@ -1,6 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { cardUrl, signedQuery } from "@/lib/actions";
-import { inr, shortAddr } from "@/lib/format";
+import { inr, qty, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyOf } from "@/lib/tax";
@@ -119,7 +119,7 @@ async function handle(msg: Message, origin: string) {
   // Every line is built from numbers we produced, so only the <b> tags are markup.
   const lines = [
     t.totalTaxInr > 0 ? `<b>You owe about ${inr(t.totalTaxInr)}</b> for FY ${fy}` : `<b>No tax due</b> on your swaps in FY ${fy}`,
-    t.totalTaxInr > 0 ? `30% of ${inr(t.incomeInr)} in taxable gains from ${report.swapsInYear} swaps, plus a 4% cess.` : `None of your ${report.swapsInYear} swaps made a gain.`,
+    t.totalTaxInr > 0 ? `30% of ${inr(t.incomeInr)} in taxable gains from ${qty(report.swapsInYear)} swaps, plus a 4% cess.` : `None of your ${qty(report.swapsInYear)} swaps made a gain.`,
     t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it under Indian law.` : "",
     t.incomeFromEstimatedCostInr > 0 ? "Some purchase prices are market estimates; type in what you really paid on the website." : "",
     failedMints > 0 ? `Prices for ${failedMints} token(s) couldn't be loaded just now, so the figure may be high.` : "",

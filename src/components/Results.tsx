@@ -208,7 +208,7 @@ export default function Results({
   return (
     <>
       {/* Level 1: the answer, as a person would ask it. */}
-      <Level n={1} title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${report.swapsInYear} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
+      <Level n={1} title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${qty(report.swapsInYear)} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             {t.totalTaxInr > 0 && estimating ? (
@@ -413,7 +413,7 @@ export default function Results({
       <Level
         n={3}
         title="Your Schedule VDA"
-        hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${report.rows.length} lines, one per sale and the purchase it's matched to.`}
+        hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${qty(report.rows.length)} lines, one per sale and the purchase it's matched to.`}
       >
         <Grid columns={{ minWidth: 340, repeat: "fit" }} gap={4}>
           <Card padding={5}>

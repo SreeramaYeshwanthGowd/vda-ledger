@@ -4,7 +4,7 @@ Crypto tax for Indian Solana users. Paste a wallet (or connect one), pick a fina
 
 **Live:** https://vda-ledger.vercel.app. No wallet needed; try one of the sample buttons. Or send a wallet address to [@vdaledger_bot](https://t.me/vdaledger_bot) on Telegram.
 
-Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track). All of it was written during the hackathon, starting 1 December 2026.
+Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Consumer Apps track). All of it was written during the hackathon, starting 2 December 2026.
 
 ## Why
 
@@ -68,13 +68,13 @@ This was the hardest part. A lot of what people sell came into the wallet some o
 - **Transfers in:** each transfer into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price. FIFO matching uses those lots like any other.
 - **No transfer record** (native SOL, for example): the cost is the *lowest* market price between the wallet's first activity and the sale. That can overstate your gain but never understate it, and the purchase date can't land after the sale.
 
-The strict "counted as free" figure is always shown next to the estimate, and a price you type in replaces the estimate for that token. On the busy sample wallet (FY 2026-27, 1,308 swaps) the strict figure is about ₹10.3 lakh and the estimated one about ₹5.6 lakh.
+The strict "counted as free" figure is always shown next to the estimate, and a price you type in replaces the estimate for that token. On the busy sample wallet (FY 2026-27, over 1,300 swaps by early December) the strict figure is over ₹10 lakh and the estimated one over ₹5.5 lakh. The wallet still trades, so both keep moving.
 
 ## Checking the numbers
 
 - **Against the chain:** I took 50 random swaps and compared Coingecko's amounts with the wallet's actual balance changes from Solana RPC. All 50 token amounts matched exactly. On the SOL side the wallet always paid a bit more than the trade itself (median 2.5%). That's trading-bot fees, priority fees and tips, which Indian law doesn't let you deduct anyway.
 - **Broken routes:** sometimes Coingecko's feed misses one leg of a multi-hop route. In one real case, 31.8M ZINU went out for 3.93 SOL, but the feed showed 450 USDC being sold as well. Transactions like that (several tokens on one side, or sides that disagree by more than 3x) are read again from Solana itself, and what actually left and arrived in the wallet replaces the feed's version. On the busy wallet that's 175 transactions; they're marked "checked on-chain" in the table. This uses Helius's parsed-transactions API, 100 per call (`HELIUS_API_KEY`); without the key the report still works, just without this check.
-- **On real data:** across the busy wallet's 4,657 Schedule VDA lines, no purchase date falls after its sale, and the CSV total matches the screen.
+- **On real data:** across the busy wallet's 4,600+ Schedule VDA lines (as of 3 December), no purchase date falls after its sale, and the CSV total matches the screen.
 - **Unit tests:** the tax engine, trade cleaning, the estimates, the breakdown table and the proof/memo code all have tests (`npm test`).
 
 ## The rules it applies
