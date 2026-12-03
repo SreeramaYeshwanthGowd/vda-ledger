@@ -18,7 +18,7 @@ This does that work for you. It reads every swap the wallet made, values each at
 
 The results page goes from the answer down to the evidence, roughly the way a C4 diagram zooms in:
 
-1. **The answer.** "You owe about ₹X", split into the part that's certain, the part based on estimated purchase prices, and the part that counts untraceable tokens as free. During the year it also shows the next advance-tax instalment.
+1. **The answer.** "You owe about ₹X", split into the part that's certain, the part based on estimated purchase prices, and the part that counts untraceable tokens as free. During the year it also shows the next advance-tax instalment, and what selling everything you still hold would add to the bill: today's Coingecko prices for the wallet's live balances (read from Solana), matched against your oldest unsold purchases.
 2. **Where it comes from.** A table where each token expands into its sales, and each sale into the purchase lots it was matched against. Every sale links to its transaction on Solscan.
 3. **Schedule VDA.** A CSV in the ITR form's own layout (seven columns, DD/MM/YYYY dates, whole rupees), a detailed CSV for your CA, and an optional wallet-signed proof.
 
@@ -41,6 +41,7 @@ Every number comes from Coingecko. All calls go through the server, so the key n
 | `/coins/{solana,tether}/market_chart/range?vs_currency=inr` | SOL and USDT in rupees, for estimates. |
 | `/onchain/networks/solana/tokens/{address}/ohlcv/day` | Daily prices for other tokens, for estimates. |
 | `/onchain/networks/solana/tokens/multi/{addresses}` | Token symbols. |
+| `/onchain/simple/networks/solana/token_price/{addresses}` | Today's price of everything the wallet still holds, for "if you sold everything today". |
 
 Raw trades need some cleaning before they're usable (`src/lib/normalize.ts`). A few things I ran into:
 

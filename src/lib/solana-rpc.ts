@@ -4,7 +4,29 @@ import { MEMO_PROGRAM_ID, type AnchorTx } from "./anchor";
 
 // Solana RPC calls made from the server, so a private RPC URL (SOLANA_RPC_URL) stays private.
 
-const RPC = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
+const RPC =
+  process.env.SOLANA_RPC_URL ??
+  (process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
+
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+const WSOL = "So11111111111111111111111111111111111111112";
+
+interface TokenAccounts {
+  value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null } } } } } }[];
+}
+
+/** Everything a wallet holds right now, by mint, in whole tokens. Native SOL is reported as wrapped SOL, as swaps use it. */
+export async function walletBalances(wallet: string): Promise<Map<string, number>> {
+  const [lamports, ...accounts] = await Promise.all([
+    rpc<{ value: number }>("getBalance", [wallet, { commitment: "confirmed" }]),
+    ...TOKEN_PROGRAMS.map((programId) => rpc<TokenAccounts>("getTokenAccountsByOwner", [wallet, { programId }, { encoding: "jsonParsed", commitment: "confirmed" }])),
+  ]);
+  const out = new Map<string, number>();
+  const add = (mint: string, n: number) => n > 0 && out.set(mint, (out.get(mint) ?? 0) + n);
+  add(WSOL, lamports.value / 1e9);
+  for (const a of accounts) for (const v of a.value) add(v.account.data.parsed.info.mint, v.account.data.parsed.info.tokenAmount.uiAmount ?? 0);
+  return out;
+}
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(RPC, {

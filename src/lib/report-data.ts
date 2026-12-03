@@ -1,6 +1,8 @@
 import "server-only";
 import bs58 from "bs58";
-import { coinInrSeries, tokenSymbols, tokenUsdDaily, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
+import { coinInrSeries, tokenSymbols, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
+import type { HoldingsData } from "./holdings";
+import { walletBalances } from "./solana-rpc";
 import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
 import { chainDeltas } from "./onchain";
 import { computeReport, estimateInputs, fyBounds, rateAt, withoutSwapTransfers, type Estimates, type RateSeries, type Swap, type TaxReport } from "./tax";
@@ -28,6 +30,26 @@ export interface ReportData {
   rates: RateSeries;
   warnings: string[];
   generatedAt: string;
+}
+
+const MAX_PRICED = 150; // 5 price calls; memecoin wallets can hold hundreds of dust tokens
+
+/** What the wallets hold right now, with today's USD prices from Coingecko. See src/lib/holdings.ts. */
+export async function loadHoldings(wallets: string[]): Promise<HoldingsData> {
+  const perWallet = await Promise.all(wallets.map(walletBalances));
+  const total = new Map<string, number>();
+  for (const m of perWallet) for (const [mint, n] of m) total.set(mint, (total.get(mint) ?? 0) + n);
+  const mints = [...total.keys()];
+  // SOL first, so it's always priced.
+  const toPrice = [WSOL, ...mints.filter((m) => m !== WSOL)].filter((m) => total.has(m)).slice(0, MAX_PRICED);
+  const [usdPrices, symbols] = await Promise.all([tokenUsdNow(toPrice), tokenSymbols(toPrice)]);
+  return {
+    balances: mints.map((mint) => ({ mint, amount: total.get(mint)! })),
+    usdPrices,
+    pricedAt: new Date().toISOString(),
+    unpricedCount: mints.filter((m) => !(m in usdPrices)).length,
+    symbols: Object.fromEntries([...symbols].filter(([m]) => m in usdPrices)),
+  };
 }
 
 /** Every swap from `historyYears` before the financial year up to its end (or now), plus USD/INR rates. */

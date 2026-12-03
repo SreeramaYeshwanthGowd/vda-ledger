@@ -183,6 +183,27 @@ export async function tokenSymbols(mints: string[]): Promise<Map<string, string>
   return out;
 }
 
+/** Current USD prices for Solana tokens, 30 per request, cached for a minute. Tokens with no price are left out. */
+export async function tokenUsdNow(mints: string[]): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  const unique = [...new Set(mints)];
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += 30) batches.push(unique.slice(i, i + 30));
+  await Promise.all(
+    batches.map(async (batch) => {
+      const res = await cg<{ data: { attributes: { token_prices: Record<string, string | null> } } }>(
+        `/onchain/simple/networks/solana/token_price/${batch.join(",")}`,
+        60_000,
+      );
+      for (const [mint, price] of Object.entries(res.data?.attributes?.token_prices ?? {})) {
+        const p = Number(price);
+        if (p > 0) out[batch.find((m) => m.toLowerCase() === mint.toLowerCase()) ?? mint] = p;
+      }
+    }),
+  );
+  return out;
+}
+
 /** USD to INR over a period, using Coingecko's USDC price in rupees. */
 export function usdInrRates(from: Date, to: Date): Promise<RateSeries> {
   return coinInrSeries("usd-coin", from, to);

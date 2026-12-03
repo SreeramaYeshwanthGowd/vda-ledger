@@ -18,6 +18,7 @@ import { advanceTaxSchedule, fyOf, toEfilingCsv, toScheduleVdaCsv, type TaxRepor
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
+import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import type { CostEntry } from "./ReportApp";
 
 interface Props {
@@ -35,6 +36,9 @@ interface Props {
   onToggleEstimates: () => void;
   /** tax if every token with no known purchase counted as free: the upper bound */
   strictTaxInr: number;
+  /** what the wallets hold now, at today's prices (current year only; null until loaded) */
+  holdings: HoldingsData | null;
+  usdInrNow: number;
   /** each wallet in the report: has it signed, and which connected extension can sign for it */
   signStatus: { address: string; signed: boolean; walletName?: string }[];
   onSign: (address: string) => void;
@@ -77,6 +81,56 @@ function Level({ n, title, hint, children }: { n: number; title: string; hint: s
       </VStack>
       {children}
     </VStack>
+  );
+}
+
+/** "If you sold everything you hold today": live prices against the purchases not yet sold. */
+function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number }) {
+  const top = result.holdings.filter((h) => h.valueInr >= DUST_INR).slice(0, 5);
+  const counted = result.holdings.filter((h) => h.valueInr >= DUST_INR).length;
+  const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return (
+    <Card padding={6} elevation="low">
+      <VStack gap={4}>
+        <VStack gap={1}>
+          <Text size="lg" weight="semibold">
+            If you sold everything you hold today
+          </Text>
+          <Text color="secondary">
+            {result.extraTaxInr > 0
+              ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. Selling them all now would add about ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
+              : `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}, less than you paid for it, so selling it all now would add no tax. The losses can't lower the tax you already owe.`}
+          </Text>
+        </VStack>
+        {result.extraTaxInr > 0 && (
+          <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
+            <Tile label="Worth today" value={inr(result.valueInr)} />
+            <Tile label="Extra tax if sold today" value={inr(result.extraTaxInr)} tone="accent" />
+            <Tile label="This year's tax, then" value={inr(taxSoFar + result.extraTaxInr)} note={`Now ${inr(taxSoFar)}`} />
+          </Grid>
+        )}
+        {top.some((h) => h.incomeInr > 0) && (
+          <VStack gap={1}>
+            {top
+              .filter((h) => h.incomeInr > 0)
+              .map((h) => (
+                <HStack key={h.mint} gap={2} wrap="wrap">
+                  <Text weight="semibold">{h.symbol}</Text>
+                  <Text color="secondary" hasTabularNumbers>
+                    worth {inr(h.valueInr)} · gain {inr(h.incomeInr)} · {inr(Math.round(h.incomeInr * 0.3 * 1.04))} more tax
+                  </Text>
+                </HStack>
+              ))}
+          </VStack>
+        )}
+        <Text type="supporting" color="secondary">
+          Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
+          {result.incomeFromUnknownCostInr > 0 && ` ${inr(result.incomeFromUnknownCostInr)} of the gains is from tokens with no purchase we can see, counted as free.`}
+          {data.unpricedCount > 0 && ` ${data.unpricedCount} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
+        </Text>
+        <Attribution />
+      </VStack>
+    </Card>
   );
 }
 
@@ -176,6 +230,8 @@ export default function Results({
   canUseEstimates,
   onToggleEstimates,
   strictTaxInr,
+  holdings,
+  usdInrNow,
   signStatus,
   onSign,
   proof,
@@ -200,6 +256,11 @@ export default function Results({
 
   const [showAllUnknown, setShowAllUnknown] = useState(false);
   const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
+
+  const soldToday = useMemo(
+    () => (holdings && isCurrentYear ? ifSoldToday(report.openLots, holdings.balances, holdings.usdPrices, usdInrNow, holdings.symbols) : null),
+    [holdings, isCurrentYear, report.openLots, usdInrNow],
+  );
 
   const [showAllTokens, setShowAllTokens] = useState(false);
   const fullTree = useMemo(() => buildTree(report), [report]);
@@ -279,6 +340,8 @@ export default function Results({
             collapsible={false}
           />
         )}
+
+        {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} />}
 
         {report.unknownCost.length > 0 && (
           <Banner

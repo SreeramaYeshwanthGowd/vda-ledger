@@ -15,7 +15,8 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
-import { computeReport, estimateInputs, fyOf, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import type { HoldingsData } from "@/lib/holdings";
+import { computeReport, estimateInputs, fyOf, rateAt, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -69,6 +70,8 @@ export default function ReportApp() {
   const [estimates, setEstimates] = useState<Estimates | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [useEstimates, setUseEstimates] = useState(true);
+  // Tagged with the report it belongs to, so a slow answer for an earlier report is never shown.
+  const [holdings, setHoldings] = useState<{ forReport: string; data: HoldingsData } | null>(null);
   // Every wallet in the report signs the same message; the proof is ready once they all have.
   const [signing, setSigning] = useState<{ report: TaxReport; message: string; signers: Signer[]; anchorTx?: string } | null>(null);
 
@@ -145,6 +148,7 @@ export default function ReportApp() {
     setData(null);
     setCosts({});
     setEstimates(null);
+    setHoldings(null);
     try {
       const q = new URLSearchParams({ wallets: wallets.join(","), fy, history });
       const res = await fetch(`/api/report?${q}`);
@@ -152,10 +156,22 @@ export default function ReportApp() {
       if (!res.ok) throw new Error((body as unknown as { error?: string }).error ?? `Request failed (${res.status})`);
       setData(body);
       void fetchEstimates(body);
+      if (body.fy === fyOf(new Date())) void fetchHoldings(body);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  /** What the wallets hold now, at today's prices, for "if you sold everything today". Optional: on failure the panel just doesn't show. */
+  async function fetchHoldings(d: ApiData) {
+    try {
+      const res = await fetch(`/api/holdings?${new URLSearchParams({ wallets: d.wallets.join(",") })}`);
+      if (!res.ok) return;
+      setHoldings({ forReport: d.generatedAt, data: await res.json() });
+    } catch {
+      // Leave the panel out.
     }
   }
 
@@ -369,6 +385,8 @@ export default function ReportApp() {
             canUseEstimates={!!estimates}
             onToggleEstimates={() => setUseEstimates((u) => !u)}
             strictTaxInr={strictReport?.totals.totalTaxInr ?? 0}
+            holdings={holdings?.forReport === data.generatedAt ? holdings.data : null}
+            usdInrNow={rateAt(data.rates, Date.now())}
             signStatus={signStatus}
             onSign={(a) => void onSign(a)}
             proof={proof}

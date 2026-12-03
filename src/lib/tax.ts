@@ -108,6 +108,17 @@ export interface TaxReport {
   unknownCost: { mint: string; symbol: string; amount: number; considerationInr: number; source: "unknown" | "estimate" | "manual" }[];
   /** swaps skipped because no price was available for either side */
   unpriced: Swap[];
+  /** Purchases not yet sold at the end of the swap history, oldest first per token: what a sale today would be matched against. */
+  openLots: OpenLot[];
+}
+
+export interface OpenLot {
+  mint: string;
+  symbol: string;
+  amount: number;
+  inrPerToken: number;
+  acquiredOn: string;
+  source: "fifo" | "estimate";
 }
 
 export const TAX_RATE = 0.3;
@@ -346,6 +357,26 @@ export function computeReport(
     .map((t) => ({ ...t, considerationInr: round2(t.considerationInr), costInr: round2(t.costInr), incomeInr: round2(t.incomeInr), lossInr: round2(t.lossInr) }))
     .sort((a, b) => b.incomeInr - a.incomeInr);
 
+  // Transfers in after the last swap still count as holdings.
+  for (const e of external.slice(nextExternal)) {
+    if (new Date(e.time) > end) break;
+    const day = istDate(e.time);
+    const q = lots.get(e.mint) ?? [];
+    q.push({ amount: e.amount, inrPerToken: e.inrPerToken, acquiredOn: day, source: "estimate" });
+    lots.set(e.mint, q);
+  }
+  const symbols = new Map<string, string>();
+  for (const s of ordered) {
+    symbols.set(s.sold.mint, s.sold.symbol);
+    symbols.set(s.bought.mint, s.bought.symbol);
+  }
+  const openLots: OpenLot[] = [];
+  for (const [mint, q] of lots) {
+    for (const l of q) {
+      if (l.amount > EPS) openLots.push({ mint, symbol: symbols.get(mint) ?? `${mint.slice(0, 4)}…`, amount: l.amount, inrPerToken: l.inrPerToken, acquiredOn: l.acquiredOn, source: l.source });
+    }
+  }
+
   const sum = (f: (r: VdaRow) => number) => round2(rows.reduce((a, r) => a + f(r), 0));
   const incomeInr = sum((r) => r.incomeInr);
   const taxInr = round2(incomeInr * TAX_RATE);
@@ -373,6 +404,7 @@ export function computeReport(
       .map((u) => ({ ...u, considerationInr: round2(u.considerationInr) }))
       .sort((a, b) => b.considerationInr - a.considerationInr),
     unpriced,
+    openLots,
   };
 }
 
