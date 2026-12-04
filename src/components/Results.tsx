@@ -451,7 +451,7 @@ export default function Results({
             description={[
               "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
               estimatedCount > 0
-                ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity, so your tax is never understated."
+                ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
                 : "",
               stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
               "Know what you really paid? Type it in per token; everything updates when you press Enter or tap outside the box.",

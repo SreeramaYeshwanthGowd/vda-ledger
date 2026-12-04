@@ -250,8 +250,9 @@ export interface ExternalLot {
 // For tokens with no purchase in the swap history.
 // `lots`: transfers in, priced on the day they arrived.
 // `series`: daily INR prices, used for whatever is still unmatched (native SOL has no transfer
-// record). That remainder is costed at the lowest price between first activity and the sale,
-// so the gain can be overstated but not understated, and the date can't be after the sale.
+// record). That remainder is costed at the lowest price between first activity and the sale (the
+// most cautious price in the visible history; a purchase before it could have cost less), and the
+// date can't be after the sale.
 export interface Estimates {
   lots: ExternalLot[];
   series: Record<string, RateSeries>;
@@ -345,7 +346,7 @@ export function computeReport(
           cost: remaining * low[1],
           acquiredOn: day,
           source: "estimate",
-          note: `lowest market price between the wallet's first activity and this sale (${day}), so the tax is never understated`,
+          note: `lowest market price between the wallet's first activity and this sale (${day}), the most cautious price in the history we can see`,
         });
       } else {
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
