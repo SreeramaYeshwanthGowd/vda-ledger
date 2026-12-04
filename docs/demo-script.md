@@ -1,8 +1,15 @@
-# VDA Ledger: 2-minute demo script
+# VDA Ledger: demo script (about 2 minutes)
 
-The video is recorded automatically from the live site by a Playwright script (scene by scene, with the waits cut out), then a voiceover and two hand-recorded clips are added. Each scene lists what's on screen, then what to say. Timings match the recorded video (2:12).
+The video is recorded automatically from the live site by a Playwright script (scene by scene, with the waits cut out), then a voiceover and two hand-recorded clips are added. Each scene lists what's on screen, then what to say. Timings are from the first cut (2:12) and will shift when it's re-recorded; the limit is 3 minutes.
 
 The sample wallet still trades, so its figures move a little every day. The script uses rounded numbers ("over five and a half lakh") so the voice never contradicts the screen.
+
+**Before re-recording**
+- Deploy the latest code first: the recorder reads the live site.
+- The answer is on screen within the first 20 seconds.
+- The hand-recorded clip shows one real chain of events: Phantom signs the report, "Record on Solana" sends the memo, and `/verify` turns green on that same file.
+- The Telegram clip is on a phone.
+- Name the Coingecko endpoint that drives it (the onchain wallet-trades endpoint) once, out loud or on screen.
 
 ## 1. The problem [0:00–0:14]
 
@@ -14,7 +21,7 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 **Show:** click "Try a busy memecoin trader"; the answer appears.
 
-**Say:** "Paste a wallet, or connect Phantom. We pull every swap from Coingecko's onchain data. This wallet made over thirteen hundred this year. Each one gets priced in rupees, at the moment it happened. And when the feed gets a trade wrong, we check it against Solana itself. The answer? Over five and a half lakh rupees."
+**Say:** "Paste a wallet, or connect Phantom. We pull every swap from Coingecko's onchain wallet-trades data. This wallet made over thirteen hundred this year. Each one gets priced in rupees, at the moment it happened. And when the feed gets a trade wrong, we check it against Solana itself. The answer? Over five and a half lakh rupees. And here's the catch: overall, this trader lost about thirty-three lakh. India taxes every gain on its own, so the losses don't help at all."
 
 ## 3. The unknowns [0:33–0:52]
 
@@ -50,4 +57,4 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 **Show:** the closing card (logo, live link, @vdaledger_bot). GitHub's diagram viewer doesn't render in the recorder, so the card stands in for the README diagram.
 
-**Say:** "Coingecko data behind every number. Solana to check it, and prove it. This is VDA Ledger. Ready before the fifteenth of December advance tax deadline."
+**Say:** "Coingecko data behind every number. Solana to check it, and prove it. This is VDA Ledger: your Solana trades, ready for advance tax and for your return."
