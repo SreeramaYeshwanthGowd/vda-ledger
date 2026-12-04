@@ -27,7 +27,7 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 **Show:** the box for tokens that came in without a visible purchase, then a typed-in purchase price.
 
-**Say:** "Now, a lot of these tokens came in from outside, so there's no swap showing what they cost. The harshest reading treats them as zero cost. That's over ten lakh. Instead, we price each one on the day it arrived, so you never under-report. Know what you actually paid? Just type it in. Everything updates."
+**Say:** "Now, a lot of these tokens came in from outside, so there's no swap showing what they cost. The harshest reading treats them as zero cost. That's over ten lakh. Instead, we price each one at the market on the day it arrived. Know what you actually paid? Just type it in. Everything updates."
 
 ## 4. Zoom in [0:52–1:10]
 
