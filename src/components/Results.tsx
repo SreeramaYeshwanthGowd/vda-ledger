@@ -328,14 +328,15 @@ export default function Results({
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             {t.totalTaxInr > 0 && estimating ? (
-              // Until estimates arrive, tokens with no visible purchase count as free, so this is only a ceiling.
+              // Until estimates arrive, tokens with no visible purchase count at ₹0 cost: a ceiling that can be far above the
+              // answer (₹7,301 vs ₹71 on the casual sample), so no figure is shown until the real one is ready.
               <VStack gap={2}>
                 <Heading level={3} type="display-2">
                   Working out what you paid…
                 </Heading>
                 <Text type="large" color="secondary">
-                  Some tokens came into this wallet without a swap we can see. Counting them at ₹0 cost, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
-                  up market prices to get the real figure, which takes a few more seconds.
+                  Some tokens came into this wallet without a swap we can see, so we&apos;re looking up their market prices to estimate what you paid. Your tax shows
+                  here in a few more seconds.
                 </Text>
                 <Waiting label="Looking up prices…" since={since} />
               </VStack>
