@@ -126,7 +126,7 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
         )}
         <Text type="supporting" color="secondary">
           Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
-          {result.incomeFromUnknownCostInr > 0 && ` ${inr(result.incomeFromUnknownCostInr)} of the gains is from tokens with no purchase we can see, counted as free.`}
+          {result.incomeFromUnknownCostInr > 0 && ` ${inr(result.incomeFromUnknownCostInr)} of the gains is from tokens with no purchase we can see, counted at ₹0 cost.`}
           {data.unpricedCount > 0 && ` ${data.unpricedCount} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
         </Text>
         <Attribution />
@@ -280,7 +280,7 @@ export default function Results({
                   Working out what you paid…
                 </Heading>
                 <Text type="large" color="secondary">
-                  Some tokens came into this wallet without a swap we can see. Counting them as free, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
+                  Some tokens came into this wallet without a swap we can see. Counting them at ₹0 cost, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
                   up market prices to get the real figure; busy wallets take up to a minute.
                 </Text>
                 <HStack gap={2} vAlign="center">
@@ -300,12 +300,12 @@ export default function Results({
                   <HStack gap={2} wrap="wrap">
                     <Badge variant="success" label={`${inr(confirmedTax)} certain`} />
                     {estimatedTax >= 1 && <Badge variant="info" label={`${inr(estimatedTax)} from estimated purchase prices`} />}
-                    {assumedTax >= 1 && <Badge variant="warning" label={`${inr(assumedTax)} from tokens counted as free`} />}
+                    {assumedTax >= 1 && <Badge variant="warning" label={`${inr(assumedTax)} from tokens counted at ₹0 cost`} />}
                   </HStack>
                 )}
                 {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && (
                   <Text color="secondary">
-                    If every token we can&apos;t trace counted as free, the strictest reading, it would be {inr(strictTaxInr)}.
+                    Counting every token we can&apos;t trace at ₹0 cost, the strictest reading, it would be {inr(strictTaxInr)}.
                   </Text>
                 )}
               </VStack>
@@ -349,7 +349,7 @@ export default function Results({
             status={stillUnknown > 0 ? "warning" : "info"}
             title={
               stillUnknown > 0 && estimatedCount > 0
-                ? `${report.unknownCost.length} tokens came in without a purchase we can see: ${estimatedCount} estimated, ${stillUnknown} counted as free`
+                ? `${report.unknownCost.length} tokens came in without a purchase we can see: ${estimatedCount} estimated, ${stillUnknown} counted at ₹0 cost`
                 : stillUnknown > 0
                   ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
                   : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
@@ -359,7 +359,7 @@ export default function Results({
               estimatedCount > 0
                 ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity, so your tax is never understated."
                 : "",
-              stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count as free (₹0 cost), which makes your tax higher." : "",
+              stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
               "Know what you really paid? Type it in per token and everything updates.",
             ]
               .filter(Boolean)
@@ -372,7 +372,7 @@ export default function Results({
                   <Button
                     variant="secondary"
                     size="sm"
-                    label={usingEstimates ? "Count them as free instead (strictest)" : "Use market estimates"}
+                    label={usingEstimates ? "Count them at ₹0 cost instead (strictest)" : "Use market estimates"}
                     onClick={onToggleEstimates}
                   />
                 </HStack>
@@ -387,7 +387,7 @@ export default function Results({
                         {qty(u.amount)} sold for {inr(u.considerationInr)}
                       </Text>
                       <Text type="supporting" color="secondary">
-                        {c ? "Your price" : u.source === "estimate" ? "Estimated from market prices" : "No price: counted as free"}
+                        {c ? "Your price" : u.source === "estimate" ? "Estimated from market prices" : "No price: counted at ₹0 cost"}
                       </Text>
                     </VStack>
                     <VStack gap={1}>
@@ -504,7 +504,7 @@ export default function Results({
             <VStack gap={3}>
               <Heading level={3}>Prove the wallet is yours</Heading>
               <Text color="secondary">
-                A wallet address doesn&apos;t say who owns it. Sign a short message (free, moves no funds) and anyone can check on the Verify page that the owner
+                A wallet address doesn&apos;t say who owns it. Sign a short message (no fee, moves no funds) and anyone can check on the Verify page that the owner
                 produced this exact file. Then, if you like, record the file&apos;s fingerprint (a short code that changes if one character of the file changes) on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
               </Text>
               {proof ? (

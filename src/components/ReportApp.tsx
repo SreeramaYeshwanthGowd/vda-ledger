@@ -195,13 +195,13 @@ export default function ReportApp() {
                 ...d,
                 warnings: [
                   ...d.warnings,
-                  `Prices for ${failed} token${failed === 1 ? "" : "s"} couldn't be loaded just now, so ${failed === 1 ? "it counts" : "they count"} as free and your tax may be shown too high. Run it again in a minute.`,
+                  `Prices for ${failed} token${failed === 1 ? "" : "s"} couldn't be loaded just now, so ${failed === 1 ? "it counts" : "they count"} at ₹0 cost and your tax may be shown too high. Run it again in a minute.`,
                 ],
               }
             : cur,
         );
     } catch (e) {
-      setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Unknown tokens count as free.`);
+      setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Tokens with no known purchase count at ₹0 cost.`);
     } finally {
       setEstimating(false);
     }
