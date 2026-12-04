@@ -1,12 +1,17 @@
 import "server-only";
 import bs58 from "bs58";
 import { MEMO_PROGRAM_ID, type AnchorTx } from "./anchor";
+import { env } from "./env";
 
 // Solana RPC calls made from the server, so a private RPC URL (SOLANA_RPC_URL) stays private.
 
-const RPC =
-  process.env.SOLANA_RPC_URL ??
-  (process.env.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${process.env.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
+/** SOLANA_RPC_URL if set, else Helius when there's a key, else the public mainnet RPC. */
+export function rpcUrl(): string {
+  const helius = env("HELIUS_API_KEY");
+  return env("SOLANA_RPC_URL") ?? (helius ? `https://mainnet.helius-rpc.com/?api-key=${helius}` : "https://api.mainnet-beta.solana.com");
+}
+
+const RPC = rpcUrl();
 
 const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
 const WSOL = "So11111111111111111111111111111111111111112";

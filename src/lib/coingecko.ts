@@ -1,10 +1,11 @@
 import "server-only";
+import { env } from "./env";
 import type { RateSeries } from "./tax";
 import type { WalletTrade } from "./normalize";
 
 // Coingecko client. Server only, so the key stays off the client.
 
-const BASE = process.env.COINGECKO_API_BASE ?? "https://pro-api.coingecko.com/api/v3";
+const BASE = env("COINGECKO_API_BASE") ?? "https://pro-api.coingecko.com/api/v3";
 const WINDOW_DAYS = 30; // the wallet trades endpoint allows at most 30 days per request
 const DAY_MS = 86_400_000;
 

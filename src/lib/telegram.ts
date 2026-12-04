@@ -1,8 +1,9 @@
 import "server-only";
+import { env } from "./env";
 
 // Minimal Telegram Bot API client for the /tax bot (see src/app/api/telegram/route.ts).
 
-const token = () => process.env.TELEGRAM_BOT_TOKEN ?? "";
+const token = () => env("TELEGRAM_BOT_TOKEN") ?? "";
 
 /**
  * The secret Telegram sends back on every webhook call, so nobody else can post fake updates.
@@ -28,7 +29,7 @@ export async function tg<T = unknown>(method: string, body: Record<string, unkno
 /** Escape text for Telegram's HTML parse mode. */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export const BOT_USERNAME = process.env.TELEGRAM_BOT_USERNAME ?? "vdaledger_bot";
+export const BOT_USERNAME = env("TELEGRAM_BOT_USERNAME") ?? "vdaledger_bot";
 
 /** The bot's own user id: the part of the token before the colon. */
 export const botId = () => Number(token().split(":")[0]) || 0;

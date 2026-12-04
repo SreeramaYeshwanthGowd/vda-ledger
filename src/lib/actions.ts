@@ -1,6 +1,8 @@
 // Solana Actions (blinks): a link that wallets and X render as a card with buttons.
 // Spec: https://github.com/solana-developers/solana-actions/tree/main/packages/actions-spec
 
+import { env } from "./env";
+
 export const MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 
 /** CORS and version headers every Actions response needs. Only used on the Actions routes. */
@@ -38,7 +40,7 @@ export interface Action {
  * The key is derived from a server secret that already exists, so there's nothing extra to configure.
  */
 async function sign(query: string): Promise<string> {
-  const secret = process.env.CARD_SECRET ?? process.env.COINGECKO_API_KEY ?? "dev";
+  const secret = env("CARD_SECRET") ?? env("COINGECKO_API_KEY") ?? "dev";
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(`vda-ledger-card:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(query)));

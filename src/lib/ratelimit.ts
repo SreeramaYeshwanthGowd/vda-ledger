@@ -1,10 +1,11 @@
 import "server-only";
+import { env, positiveInt } from "./env";
 
 /**
  * A small per-IP limit so a public deployment can't burn the API key. It lives in memory, so on
  * serverless it applies per instance; set RATE_LIMIT_PER_HOUR to tune it.
  */
-const LIMIT = Number(process.env.RATE_LIMIT_PER_HOUR ?? 30);
+const LIMIT = positiveInt(env("RATE_LIMIT_PER_HOUR"), 30);
 const hits = new Map<string, number[]>();
 
 /** Counts one request for `key` in `bucket`; true once it's over the hourly limit. */

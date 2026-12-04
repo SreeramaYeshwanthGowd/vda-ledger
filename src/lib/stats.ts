@@ -1,4 +1,5 @@
 import "server-only";
+import { env } from "./env";
 import { SAMPLE_WALLETS } from "./samples";
 
 // Usage numbers for /stats, kept in Upstash Redis over its REST API. Without the store every call
@@ -11,8 +12,8 @@ import { SAMPLE_WALLETS } from "./samples";
 //   shares                              recent shared results (JSON), newest first
 //   proofs, proofs:sigs                 on-chain proofs (JSON) and their signatures, for de-duplication
 
-const URL_ = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+const URL_ = env("KV_REST_API_URL") ?? env("UPSTASH_REDIS_REST_URL");
+const TOKEN = env("KV_REST_API_TOKEN") ?? env("UPSTASH_REDIS_REST_TOKEN");
 
 export const statsEnabled = () => !!(URL_ && TOKEN);
 
