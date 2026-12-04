@@ -323,6 +323,16 @@ export default function Results({
     if (el instanceof HTMLInputElement) el.blur();
   };
 
+  // Notes on how the swaps were read: repairs, price checks, Coingecko's flags, and anything left out.
+  const checks = [
+    ...warnings,
+    ...(report.unpriced.length
+      ? [
+          `${qty(report.unpriced.length)} ${report.unpriced.length === 1 ? "swap" : "swaps"} had no price for either token and ${report.unpriced.length === 1 ? "was" : "were"} left out; usually dust or spam tokens.`,
+        ]
+      : []),
+  ];
+
   const [showAllUnknown, setShowAllUnknown] = useState(false);
   const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
 
@@ -464,19 +474,21 @@ export default function Results({
                     ? `You entered what you paid for ${manualCount === 1 ? "one token" : `${manualCount} tokens`}`
                     : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
             }
-            description={[
-              "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
-              estimatedCount > 0
-                ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
-                : "",
-              stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-              "Know what you really paid? Type it in per token and press Apply (or Enter): everything updates.",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            collapsible={{ defaultIsOpen: true }}
+            // One line until opened: the explanation, the ₹0-cost switch and the price boxes are inside.
           >
             <VStack gap={4} padding={4}>
+              <Text color="secondary">
+                {[
+                  "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
+                  estimatedCount > 0
+                    ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
+                    : "",
+                  stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
+                  "Know what you really paid? Type it in per token and press Apply (or Enter): everything updates.",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </Text>
               {canUseEstimates && (
                 <HStack gap={3} vAlign="center" wrap="wrap">
                   <Button
@@ -545,28 +557,17 @@ export default function Results({
           </Banner>
         )}
 
-        {(warnings.length > 0 || report.unpriced.length > 0) && (
-          <Banner
-            status="warning"
-            title="Things to check"
-            description={
-              <VStack gap={1}>
-                {[
-                  ...warnings,
-                  ...(report.unpriced.length
-                    ? [
-                        `${qty(report.unpriced.length)} ${report.unpriced.length === 1 ? "swap" : "swaps"} had no price for either token and ${report.unpriced.length === 1 ? "was" : "were"} left out; usually dust or spam tokens.`,
-                      ]
-                    : []),
-                ].map((w) => (
-                  <Text key={w} type="supporting">
-                    {w}
-                  </Text>
-                ))}
-              </VStack>
-            }
-            collapsible={false}
-          />
+        {checks.length > 0 && (
+          // One line until opened, so a newcomer sees the answer first and the data notes on request.
+          <Banner status="warning" title={`Things to check about the data (${checks.length})`}>
+            <VStack gap={1} padding={4}>
+              {checks.map((w) => (
+                <Text key={w} type="supporting">
+                  {w}
+                </Text>
+              ))}
+            </VStack>
+          </Banner>
         )}
       </Part>
 
