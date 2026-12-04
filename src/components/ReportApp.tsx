@@ -16,7 +16,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
-import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type IncomeHead, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -78,8 +78,10 @@ export default function ReportApp() {
   const [useEstimates, setUseEstimates] = useState(true);
   // Tagged with the report it belongs to, so a slow answer for an earlier report is never shown.
   const [holdings, setHoldings] = useState<{ forReport: string; data: HoldingsData } | null>(null);
+  // Capital gain or business income: written into both files, so it's part of what gets signed.
+  const [incomeHead, setIncomeHead] = useState<IncomeHead>("Capital Gain");
   // Every wallet in the report signs the same message; the proof is ready once they all have.
-  const [signing, setSigning] = useState<{ report: TaxReport; message: string; signers: Signer[]; anchorTx?: string } | null>(null);
+  const [signing, setSigning] = useState<{ report: TaxReport; head: IncomeHead; message: string; signers: Signer[]; anchorTx?: string } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
     () =>
@@ -101,8 +103,8 @@ export default function ReportApp() {
     const swaps = fyError(fy) ? 0 : swapsInFy(data.swaps, fy);
     return swaps ? { fy, swaps } : null;
   }, [data]);
-  // A signature covers one exact report; any change to the numbers drops it.
-  const current = signing && signing.report === report ? signing : null;
+  // A signature covers one exact pair of files; any change to the numbers or the head drops it.
+  const current = signing && signing.report === report && signing.head === incomeHead ? signing : null;
   const reportWallets = data?.wallets ?? [];
   const signers = reportWallets.map((a) => current?.signers.find((s) => s.address === a)).filter((s): s is Signer => !!s);
   const proof: Proof | null =
@@ -244,12 +246,12 @@ export default function ReportApp() {
     try {
       let message = current?.message;
       if (!message) {
-        const hashes = [await sha256Hex(toEfilingCsv(report)), await sha256Hex(toScheduleVdaCsv(report))];
+        const hashes = [await sha256Hex(toEfilingCsv(report, incomeHead)), await sha256Hex(toScheduleVdaCsv(report, incomeHead))];
         message = proofMessage(data.wallets, report.fy, hashes, new Date());
       }
       const sig = await signMessage(c.wallet, c.account, message);
       const signer = { address, signature: bs58.encode(sig) };
-      setSigning({ report, message, signers: [...(current?.signers ?? []).filter((s) => s.address !== address), signer] });
+      setSigning({ report, head: incomeHead, message, signers: [...(current?.signers ?? []).filter((s) => s.address !== address), signer] });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Signing was cancelled.");
     }
@@ -263,7 +265,7 @@ export default function ReportApp() {
     setAnchoring(true);
     setError("");
     try {
-      const memo = anchorMemo(report.fy, await sha256Hex(toEfilingCsv(report)));
+      const memo = anchorMemo(report.fy, await sha256Hex(toEfilingCsv(report, incomeHead)));
       const sig = await sendMemo(payer.wallet, payer.account, memo);
       setSigning({ ...current, anchorTx: sig });
       // List it on /stats. The server reads it back from Solana before listing it; failure here doesn't matter.
@@ -339,7 +341,7 @@ export default function ReportApp() {
                   }}
                   status={fieldErrors[i] ? { type: "error", message: fieldErrors[i] } : undefined}
                   onEnter={() => void run()}
-                  placeholder="Paste a Solana address, e.g. 7xKX…gAsU"
+                  placeholder="Paste a Solana wallet address"
                   hasClear
                   hasSpellCheck={false}
                   autoCapitalize="off"
@@ -448,7 +450,10 @@ export default function ReportApp() {
             warnings={data.warnings}
             coveredTo={data.to}
             costs={costs}
-            onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
+            onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { ...c[mint], inr: v, kind: "user" } }))}
+            onCostDate={(mint, day) => setCosts((c) => (c[mint] ? { ...c, [mint]: { ...c[mint], acquiredOn: day } } : c))}
+            incomeHead={incomeHead}
+            onIncomeHead={setIncomeHead}
             estimating={estimating}
             since={pending?.since ?? 0}
             earlier={earlier}

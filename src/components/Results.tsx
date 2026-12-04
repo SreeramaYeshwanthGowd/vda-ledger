@@ -11,11 +11,15 @@ import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import type { ISODateString } from "@astryxdesign/core/Calendar";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
-import { advanceTaxSchedule, fyOf, toEfilingCsv, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { advanceTaxSchedule, fyOf, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
-import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
+import { inr, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
@@ -30,6 +34,11 @@ interface Props {
   coveredTo: string;
   costs: Record<string, CostEntry>;
   onCost: (mint: string, value: number) => void;
+  /** the day the user says they bought a token whose price they typed (YYYY-MM-DD), or undefined */
+  onCostDate: (mint: string, day: string | undefined) => void;
+  /** Schedule VDA's head of income, written into both files */
+  incomeHead: IncomeHead;
+  onIncomeHead: (head: IncomeHead) => void;
   /** market estimates for missing purchase prices are loading */
   estimating: boolean;
   /** when this run started (Date.now()), to show how long the wait has been */
@@ -76,15 +85,12 @@ const Attribution = () => (
   </Text>
 );
 
-/** One level of the zoom: a numbered heading that says what this level shows. */
-function Level({ n, title, hint, children }: { n: number; title: string; hint: string; children: React.ReactNode }) {
+/** One part of the page, from the answer down to the evidence: a heading that says what it shows. */
+function Part({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
     <VStack gap={4}>
       <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Badge variant="neutral" label={`Level ${n}`} />
-          <Heading level={2}>{title}</Heading>
-        </HStack>
+        <Heading level={2}>{title}</Heading>
         <Text color="secondary">{hint}</Text>
       </VStack>
       {children}
@@ -122,7 +128,8 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
           <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
             <Tile label="Worth today" value={inr(result.valueInr)} />
             <Tile label={untraced ? "Extra tax if sold today, at most" : "Extra tax if sold today"} value={inr(result.extraTaxInr)} tone="accent" />
-            <Tile label="This year's tax, then" value={inr(taxSoFar + result.extraTaxInr)} note={`Now ${inr(taxSoFar)}`} />
+            {/* Whole rupees added, so "then" is exactly the headline plus the tile beside it. */}
+            <Tile label="This year's tax, then" value={inr(Math.round(taxSoFar) + Math.round(result.extraTaxInr))} note={`Now ${inr(taxSoFar)}`} />
           </Grid>
         )}
         {top.some((h) => h.incomeInr > 0) && (
@@ -141,7 +148,7 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
         )}
         <Text type="supporting" color="secondary">
           Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
-          {data.unpricedCount > 0 && ` ${data.unpricedCount} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
+          {data.unpricedCount > 0 && ` ${qty(data.unpricedCount)} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
         </Text>
         <Attribution />
       </VStack>
@@ -240,6 +247,9 @@ export default function Results({
   coveredTo,
   costs,
   onCost,
+  onCostDate,
+  incomeHead,
+  onIncomeHead,
   estimating,
   since,
   earlier,
@@ -263,14 +273,16 @@ export default function Results({
   const today = new Date().toISOString().slice(0, 10);
   // Advance tax applies once the year's total tax reaches ₹10,000.
   const nextInstalment = isCurrentYear && t.totalTaxInr >= 10_000 ? advanceTaxSchedule(report.fy, t.totalTaxInr).find((i) => i.due >= today) : undefined;
-  const assumedTax = t.incomeFromUnknownCostInr * 0.3 * 1.04;
-  const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
-  const confirmedTax = Math.max(0, t.totalTaxInr - assumedTax - estimatedTax);
+  // Whole rupees that add up exactly to the headline.
+  const parts = taxParts(t);
+  // Every sale's gain and loss together. Negative for a trader who lost money overall and still owes tax.
+  const net = t.incomeInr + t.ignoredLossInr;
   const stillUnknown = report.unknownCost.filter((u) => u.source === "unknown").length;
   const estimatedCount = report.unknownCost.filter((u) => u.source === "estimate").length;
   // Tokens still counted as free first: those are the ones worth typing a price for.
   const needsPrice = [...report.unknownCost].sort((a, b) => Number(b.source === "unknown") - Number(a.source === "unknown"));
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
+  const undated = report.rows.filter((r) => !r.acquiredOn).length;
   // No swaps at all in the year (priced or not): nothing to break down, file or share.
   const noSwaps = report.swapsInYear === 0 && report.unpriced.length === 0;
   // Only a sample wallet's owner could sign for it, so point at a real signed report instead.
@@ -290,8 +302,8 @@ export default function Results({
 
   return (
     <>
-      {/* Level 1: the answer, as a person would ask it. */}
-      <Level n={1} title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${qty(report.swapsInYear)} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
+      {/* The answer, as a person would ask it. */}
+      <Part title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${qty(report.swapsInYear)} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             {t.totalTaxInr > 0 && estimating ? (
@@ -314,11 +326,18 @@ export default function Results({
                 <Text type="large" color="secondary">
                   That is 30% of {inr(t.incomeInr)} in taxable gains, plus a 4% cess (a small extra tax on the tax) of {inr(t.cessInr)}.
                 </Text>
-                {(assumedTax >= 1 || estimatedTax >= 1) && (
+                {t.ignoredLossInr < 0 && (
+                  <Text type="large" color="secondary">
+                    {net < 0
+                      ? `Overall these swaps lost ${inr(-net)}, and the tax is still due: Indian law taxes each gain on its own, and a loss can't be set against it or carried to next year.`
+                      : `Your ${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law taxes each gain on its own. If they could, the taxable gain would be ${inr(net)}.`}
+                  </Text>
+                )}
+                {(parts.zeroCost >= 1 || parts.estimated >= 1) && (
                   <HStack gap={2} wrap="wrap">
-                    <Badge variant="success" label={`${inr(confirmedTax)} certain`} />
-                    {estimatedTax >= 1 && <Badge variant="info" label={`${inr(estimatedTax)} from estimated purchase prices`} />}
-                    {assumedTax >= 1 && <Badge variant="warning" label={`${inr(assumedTax)} from tokens counted at ₹0 cost`} />}
+                    <Badge variant="success" label={`${inr(parts.certain)} certain`} />
+                    {parts.estimated >= 1 && <Badge variant="info" label={`${inr(parts.estimated)} from estimated purchase prices`} />}
+                    {parts.zeroCost >= 1 && <Badge variant="warning" label={`${inr(parts.zeroCost)} from tokens counted at ₹0 cost`} />}
                   </HStack>
                 )}
                 {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && (
@@ -365,7 +384,8 @@ export default function Results({
                 </Text>
               </VStack>
             )}
-            {!noSwaps && (
+            {/* While prices are looked up these would be the ₹0-cost ceiling dressed as the answer: wait for the real ones. */}
+            {!noSwaps && !(estimating && t.totalTaxInr > 0) && (
               <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
                 <Tile label="Tax to pay (30% + 4%)" value={inr(t.totalTaxInr)} tone="accent" />
                 <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
@@ -409,7 +429,7 @@ export default function Results({
                 ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity, so your tax is never understated."
                 : "",
               stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-              "Know what you really paid? Type it in per token and everything updates.",
+              "Know what you really paid? Type it in per token and press Enter: everything updates.",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -421,7 +441,7 @@ export default function Results({
                   <Button
                     variant="secondary"
                     size="sm"
-                    label={usingEstimates ? "Count them at ₹0 cost instead (strictest)" : "Use market estimates"}
+                    label={usingEstimates ? "Count them at ₹0 cost" : "Use market estimates"}
                     onClick={onToggleEstimates}
                   />
                 </HStack>
@@ -453,6 +473,18 @@ export default function Results({
                         formatValue={(v) => (v >= 1 ? v.toFixed(2) : v.toPrecision(4))}
                       />
                     </VStack>
+                    {/* The ITR wants a purchase date too; without one that cell stays blank rather than guessed. */}
+                    {c && c.inr > 0 && (
+                      <DateInput
+                        label="Bought on"
+                        isOptional
+                        value={c.acquiredOn as ISODateString | undefined}
+                        onChange={(d) => onCostDate(u.mint, d)}
+                        max={today as ISODateString}
+                        hasClear
+                        width={200}
+                      />
+                    )}
                   </HStack>
                 );
               })}
@@ -468,17 +500,6 @@ export default function Results({
               )}
             </VStack>
           </Banner>
-        )}
-
-        {t.ignoredLossInr < 0 && !estimating && (
-          <Banner
-            status="info"
-            title="Why your losses don't lower the bill"
-            description={`Indian law taxes each crypto gain on its own. A loss on one swap can't be set against a gain on another, not even on the same coin, and it can't be carried to next year. If losses could count, your taxable gain would be ${inr(
-              Math.max(0, t.incomeInr + t.ignoredLossInr),
-            )} instead of ${inr(t.incomeInr)}.`}
-            collapsible={false}
-          />
         )}
 
         {(warnings.length > 0 || report.unpriced.length > 0) && (
@@ -504,13 +525,13 @@ export default function Results({
             collapsible={false}
           />
         )}
-      </Level>
+      </Part>
 
-      {!noSwaps && (
+      {/* Hidden while prices are looked up: the table and files would carry the ₹0-cost ceiling. */}
+      {!noSwaps && !estimating && (
         <>
-          {/* Levels 2-4: zoom from tokens to sales to the purchase lots each sale used. */}
-          <Level
-            n={2}
+          {/* Zoom from tokens to sales to the purchase lots each sale used. */}
+          <Part
             title="Where the number comes from"
             hint="Open a token to see each time you sold it, and open a sale to see which purchases it used up (oldest first). Every sale links to its Solana transaction."
           >
@@ -534,11 +555,10 @@ export default function Results({
               </HStack>
             )}
             <Attribution />
-          </Level>
+          </Part>
 
           {/* The deliverable. */}
-          <Level
-            n={3}
+          <Part
             title="Your Schedule VDA"
             hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${qty(report.rows.length)} lines, one per sale and the purchase it's matched to.`}
           >
@@ -547,19 +567,35 @@ export default function Results({
                 <VStack gap={3}>
                   <Heading level={3}>Download</Heading>
                   <Text color="secondary">
-                    The ITR file has Schedule VDA&apos;s seven columns exactly as the form lays them out (DD/MM/YYYY dates, whole rupees, nil for a loss), ready to copy
-                    into the return. The detailed file adds the token, amount, how each cost was found and a link to every transaction, for your CA.
+                    The ITR file has Schedule VDA&apos;s seven columns exactly as the form lays them out: DD/MM/YYYY dates, whole rupees, and ₹0 income where a sale
+                    made a loss (the form&apos;s &ldquo;nil&rdquo;). The detailed file adds the token, amount, how each cost was found and a link to every transaction,
+                    for your CA.
                   </Text>
+                  <VStack gap={1} className="print:hidden">
+                    <Text type="label">Report it as</Text>
+                    <SegmentedControl label="Report it as" value={incomeHead} onChange={(v) => onIncomeHead(v as IncomeHead)} size="sm">
+                      <SegmentedControlItem value="Capital Gain" label="Capital gains" />
+                      <SegmentedControlItem value="Business Income" label="Business income" />
+                    </SegmentedControl>
+                    <Text type="supporting" color="secondary">
+                      Most people report crypto as capital gains. If trading is your business, your CA may file it as business income. The tax is 30% either way.
+                    </Text>
+                  </VStack>
                   <HStack gap={2} wrap="wrap" className="print:hidden">
-                    <Button variant="primary" label="Download for ITR" onClick={() => download(`${fileBase}-itr.csv`, toEfilingCsv(report), "text/csv")} />
-                    <Button variant="secondary" label="Detailed CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
+                    <Button variant="primary" label="Download for ITR" onClick={() => download(`${fileBase}-itr.csv`, toEfilingCsv(report, incomeHead), "text/csv")} />
+                    <Button variant="secondary" label="Detailed CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report, incomeHead), "text/csv")} />
                     <Button variant="ghost" label="Print / save PDF" onClick={() => window.print()} />
                   </HStack>
-                  {report.rows.some((r) => !r.acquiredOn) && (
+                  {undated > 0 && (
                     <Text type="supporting" color="secondary">
-                      Lines with no known purchase date have that cell left blank. Estimate or enter the missing prices above to fill them.
+                      {undated === 1 ? "One line has" : `${qty(undated)} lines have`} no known purchase date, so that cell is left blank rather than guessed. Type the
+                      date next to a price you enter above, or add it before you file.
                     </Text>
                   )}
+                  <Text type="supporting" color="secondary">
+                    What next? Most people send both files to their CA. Filing yourself? Schedule VDA asks for these same columns, one line per sale
+                    {report.rows.length > 100 ? `. With ${qty(report.rows.length)} lines, that's a job for your CA or tax-filing software, not for typing in by hand.` : "."}
+                  </Text>
                 </VStack>
               </Card>
 
@@ -650,20 +686,33 @@ export default function Results({
               </Card>
             </Grid>
             <Text type="supporting" color="secondary">
-              Covers swaps in Solana trading apps (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades,
-              transfers, staking rewards, airdrops, NFT sales and surcharge for very high incomes. Not tax advice; check your return with a chartered accountant.
+              Covers swaps in Solana trading apps (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades, tokens
+              sent to other people (payments, gifts), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high
+              incomes. Not tax advice; check your return with a chartered accountant.
             </Text>
-          </Level>
+          </Part>
         </>
       )}
     </>
   );
 }
 
-const columns = [
-  {
+const swapLink = (n: TreeNode) => (
+  <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink>
+    Swap
+  </Link>
+);
+
+/**
+ * The breakdown's columns. A phone gets three: what was sold (with the Solscan link under the date),
+ * what it sold for and the taxable part, in short amounts; seven columns cut every label to a few letters.
+ */
+function columnsFor(narrow: boolean) {
+  const money = narrow ? inrShort : inr;
+  const lines = narrow ? 2 : 1;
+  const label = {
     key: "label",
-    header: "Token › sale › purchase",
+    header: narrow ? "Token › sale" : "Token › sale › purchase",
     width: proportional(1),
     renderCell: (n: TreeNode) =>
       n.level === "token" ? (
@@ -671,7 +720,7 @@ const columns = [
           <Text weight="semibold" maxLines={1}>
             {n.label}
           </Text>
-          <HStack gap={1} vAlign="center">
+          <HStack gap={1} vAlign="center" wrap="wrap">
             <Text type="supporting" color="secondary">
               {n.sales} {n.sales === 1 ? "sale" : "sales"}
             </Text>
@@ -680,18 +729,21 @@ const columns = [
         </VStack>
       ) : n.level === "sale" ? (
         <VStack gap={0.5}>
-          <Text maxLines={1}>Sold {niceDate(n.transferredOn!)}</Text>
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Text maxLines={lines}>Sold {niceDate(n.transferredOn!)}</Text>
+            {narrow && n.txHash && swapLink(n)}
+          </HStack>
           {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
           {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
           {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
         </VStack>
       ) : (
-        <Text color="secondary" maxLines={1}>
+        <Text color="secondary" maxLines={lines}>
           {n.acquiredOn ? `Bought ${niceDate(n.acquiredOn)}` : n.label}
         </Text>
       ),
-  },
-  {
+  };
+  const amount = {
     key: "amount",
     header: "Amount",
     width: pixel(90),
@@ -701,15 +753,15 @@ const columns = [
         {qtyShort(n.amount)}
       </Text>
     ),
-  },
-  {
+  };
+  const soldFor = {
     key: "considerationInr",
     header: "Sold for",
-    width: pixel(110),
+    width: pixel(narrow ? 80 : 110),
     align: "end" as const,
-    renderCell: (n: TreeNode) => <Text hasTabularNumbers>{inr(n.considerationInr)}</Text>,
-  },
-  {
+    renderCell: (n: TreeNode) => <Text hasTabularNumbers>{money(n.considerationInr)}</Text>,
+  };
+  const cost = {
     key: "costInr",
     header: "Cost",
     width: pixel(110),
@@ -719,19 +771,19 @@ const columns = [
         {n.unknownCost && n.level === "lot" ? "₹0 (?)" : inr(n.costInr)}
       </Text>
     ),
-  },
-  {
+  };
+  const taxable = {
     key: "incomeInr",
     header: "Taxable",
-    width: pixel(110),
+    width: pixel(narrow ? 80 : 110),
     align: "end" as const,
     renderCell: (n: TreeNode) => (
       <Text hasTabularNumbers weight="semibold" color={n.incomeInr > 0 ? "primary" : "secondary"}>
-        {inr(n.incomeInr)}
+        {money(n.incomeInr)}
       </Text>
     ),
-  },
-  {
+  };
+  const loss = {
     key: "lossInr",
     header: "Ignored loss",
     width: pixel(100),
@@ -741,25 +793,26 @@ const columns = [
         {n.lossInr < 0 ? inr(-n.lossInr) : "–"}
       </Text>
     ),
-  },
-  {
+  };
+  const onSolana = {
     key: "txHash",
     header: "On Solana",
     width: pixel(90),
     renderCell: (n: TreeNode) =>
       n.level === "sale" && n.txHash ? (
-        <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink>
-          Swap
-        </Link>
+        swapLink(n)
       ) : n.level === "token" ? (
         <Link href={`https://solscan.io/token/${n.mint}`} isExternalLink color="secondary">
           Token
         </Link>
       ) : null,
-  },
-];
+  };
+  return narrow ? [label, soldFor, taxable] : [label, amount, soldFor, cost, taxable, loss, onSolana];
+}
 
 function TreeTable({ data }: { data: TreeNode[] }) {
+  const narrow = useMediaQuery("(max-width: 639px)");
+  const columns = useMemo(() => columnsFor(narrow), [narrow]);
   const { visibleData, treeConfig } = useTableTreeState<TreeNode>({ data, idKey: "id" });
   const tree = useTableTreeData({ ...treeConfig, hasExpandAllControl: true });
   return <Table data={visibleData} columns={columns} idKey="id" hasHover density="compact" plugins={{ tree }} />;
