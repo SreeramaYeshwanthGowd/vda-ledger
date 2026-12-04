@@ -75,6 +75,8 @@ export async function chainDeltas(wallet: string, signatures: string[]): Promise
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ transactions: batch }),
             cache: "no-store",
+            // 100 parsed transactions usually take a few seconds; a hung call is retried instead of holding the report.
+            signal: AbortSignal.timeout(20_000),
           });
           if (res.status === 429 || res.status >= 500) throw new Error(`Helius ${res.status}`);
           if (!res.ok) break;

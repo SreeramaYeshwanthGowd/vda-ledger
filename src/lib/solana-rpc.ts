@@ -39,6 +39,7 @@ export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
+    signal: AbortSignal.timeout(15_000), // a hung RPC fails the request (callers answer "try again") instead of holding it
   });
   const body = await res.json();
   if (body.error) throw new Error(body.error.message ?? "Solana RPC error");

@@ -30,6 +30,9 @@ export function failureMessage(e: unknown): string {
 // Small in-memory cache so repeat views of the same wallet do not spend API calls.
 const cache = new Map<string, { at: number; ttl: number; value: unknown }>();
 
+/** One call gives up after this and is retried, so a hung connection can't hold a whole report. Normal calls take 1-3 s. */
+const CALL_TIMEOUT_MS = 15_000;
+
 async function cg<T>(path: string, ttlMs: number): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
   if (!key) throw new CoingeckoError(MISSING_KEY, 500);
@@ -43,6 +46,7 @@ async function cg<T>(path: string, ttlMs: number): Promise<T> {
       res = await fetch(BASE + path, {
         headers: { "x-cg-pro-api-key": key, accept: "application/json" },
         cache: "no-store",
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
     } catch (e) {
       if (attempt < 3) {
