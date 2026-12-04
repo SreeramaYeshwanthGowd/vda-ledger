@@ -97,7 +97,7 @@ That's section 115BBH of the Income-tax Act 1961, which carries over into the 20
 
 - **What's covered.** Swaps in Solana trading apps, as Coingecko's wallet-trades feed lists them. Not covered yet: exchange trades, tokens sent to other people (payments, gifts), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high incomes. The app says the same under every report.
 - **Speed.** A wallet's first look reads every swap from Coingecko: 5 to 15 seconds for most wallets, up to about 30 for one with thousands of swaps. Repeat runs take a few seconds, because what was read is cached in the server's memory.
-- **The blink waits at most 15 seconds.** Wallets spin while a blink works, so a press answers within 15 s, with the figure or a "Still reading this wallet's swaps" card that shows no figure and offers Check again. The report keeps running after that answer (Next's `after()`), but only until Vercel stops the function, 60 s after the press (`maxDuration` in `src/app/api/actions/tax/route.ts`). The busy sample takes 12 to 26 s cold, so it finishes within one press. A wallet that needs longer than 60 s can't: what was read stays cached on that server instance, so a later press is quicker if it reaches the same instance, but on a fresh one it starts over. An upstream call that hangs (calls are retried, but have no timeout of their own) holds its run until that cut-off. The website splits the work into two requests, so it has more room.
+- **The blink waits at most 15 seconds.** Wallets spin while a blink works, so a press answers within 15 s, with the figure or a "Still reading this wallet's swaps" card that shows no figure and offers Check again. The report keeps running after that answer (Next's `after()`), but only until Vercel stops the function, 60 s after the press (`maxDuration` in `src/app/api/actions/tax/route.ts`). The busy sample takes 12 to 26 s cold, so it finishes within one press. A wallet that needs longer than 60 s can't: what was read stays cached on that server instance, so a later press is quicker if it reaches the same instance, but on a fresh one it starts over. Each Coingecko call gives up after 15 s and each Helius call after 20 s, and both are retried, so a hung connection can't hold a run on its own. Solana RPC calls (what the wallet holds now, proof lookups, the blockhash for signing) also give up after 15 s but aren't retried: you see an error and can try again. The website splits the work into two requests, so it has more room.
 - **Per instance.** Rate limits (30 requests an hour per network, for each API route), the response cache and the blink's in-progress runs live in each server instance's memory, so on Vercel they apply per instance, not across all of them.
 - **Usage counts** need Upstash Redis (`KV_REST_API_URL`, `KV_REST_API_TOKEN`); without it `/stats` says counting is off.
 
@@ -196,7 +196,7 @@ flowchart LR
 | Report pipeline | `src/lib/report-data.ts` |
 | Usage page | `/stats`, `src/lib/stats.ts` |
 
-The tax engine runs in the browser on purpose, so when you type a purchase price everything recalculates instantly without another API call.
+The tax engine runs in the browser on purpose, so when you type a purchase price (and press Enter or leave the box) everything recalculates at once, without another API call.
 
 ```
 src/lib/tax.ts         the tax engine: FIFO, INR, 30% + cess, CSV exports

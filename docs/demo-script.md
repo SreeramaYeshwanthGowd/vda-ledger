@@ -1,6 +1,6 @@
 # VDA Ledger: demo script (about 2 minutes)
 
-The video is recorded automatically from the live site by a Playwright script (scene by scene, with the waits cut out), then a voiceover and two hand-recorded clips are added. Each scene lists what's on screen, then what to say. Timings are from the first cut (2:12) and will shift when it's re-recorded; the limit is 3 minutes.
+The video is recorded automatically from the live site by a Playwright script (scene by scene, with the waits cut out), then a voiceover and two hand-recorded clips are added. Each scene lists what's on screen, then what to say. Timings are from the first cut (2:12) and will shift when it's re-recorded (scene 2 now runs a few seconds longer; with the guide voice, the recorder stretches each scene to its line). The limit is 3 minutes.
 
 The sample wallet still trades, so its figures move a little every day. The script uses rounded numbers ("over five and a half lakh") so the voice never contradicts the screen.
 
@@ -21,7 +21,7 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 **Show:** click "Try a busy memecoin trader"; the answer appears.
 
-**Say:** "Paste a wallet, or connect Phantom. We pull every swap from Coingecko's onchain wallet-trades data. This wallet made over thirteen hundred this year. Each one gets priced in rupees, at the moment it happened. And when the feed gets a trade wrong, we check it against Solana itself. The answer? Over five and a half lakh rupees. And here's the catch: overall, this trader lost about thirty-three lakh. India taxes every gain on its own, so the losses don't help at all."
+**Say:** "We pull every swap from Coingecko's onchain wallet-trades data: over thirteen hundred this year, each priced in rupees at the moment it happened, and checked against Solana when the feed looks wrong. The answer? Over five and a half lakh. The catch: overall, this trader lost about thirty-three lakh. Every gain is taxed on its own."
 
 ## 3. The unknowns [0:33–0:52]
 
