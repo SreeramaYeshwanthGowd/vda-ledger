@@ -10,6 +10,7 @@ import {
   previousFy,
   rateAt,
   swapsInFy,
+  taxParts,
   toEfilingCsv,
   toScheduleVdaCsv,
   type RateSeries,
@@ -174,6 +175,10 @@ describe("computeReport", () => {
     expect(fixed.unknownCost[0].source).toBe("manual");
     expect(fixed.totals.incomeFromUnknownCostInr).toBe(0);
 
+    // A typed purchase date after the sale can't be right for it: the cell stays blank rather than wrong.
+    const late = computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 5, acquiredOn: "2025-09-01" }]);
+    expect(late.rows[0]).toMatchObject({ costSource: "manual", costInr: 5000, acquiredOn: null });
+
     const est = computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 6, acquiredOn: "2025-05-01", kind: "estimate", note: "market price on 2025-05-01" }]);
     expect(est.rows[0]).toMatchObject({ costSource: "estimate", costInr: 6000, incomeInr: 2000, acquiredOn: "2025-05-01" });
     expect(est.totals.incomeFromEstimatedCostInr).toBe(2000);
@@ -287,8 +292,39 @@ describe("outputs", () => {
     const unknownDate = toEfilingCsv(computeReport(swaps, flat, "2025-26")).split("\n")[1];
     expect(unknownDate.startsWith("1,,01/08/2025")).toBe(true);
 
+    // Someone whose trading is a business can report it under that head; both files say the same.
+    const report = computeReport(swaps, flat, "2025-26");
+    expect(toEfilingCsv(report, "Business Income").split("\n")[1]).toBe("1,,01/08/2025,Business Income,0,8000,8000");
+    expect(toScheduleVdaCsv(report, "Business Income").split("\n")[1]).toContain(",Business Income,");
+
     const sched = advanceTaxSchedule("2026-27", 10000);
     expect(sched.map((s) => s.due)).toEqual(["2026-06-15", "2026-09-15", "2026-12-15", "2027-03-15"]);
     expect(sched[2].cumulativeInr).toBe(7500);
+  });
+
+  it("splits the tax into certain, estimated and ₹0-cost parts that add up to the headline", () => {
+    const totals = (totalTaxInr: number, unknown: number, estimated: number) => ({
+      considerationInr: 0,
+      costInr: 0,
+      incomeInr: 0,
+      incomeFromUnknownCostInr: unknown,
+      incomeFromEstimatedCostInr: estimated,
+      ignoredLossInr: 0,
+      taxInr: 0,
+      cessInr: 0,
+      totalTaxInr,
+    });
+    // Rounded on their own, ₹9.00 + ₹0.60 + ₹0.60 of a ₹10.20 tax show as ₹9 + ₹1 + ₹1 = ₹11 under a ₹10 headline.
+    expect(taxParts(totals(10.2, 0.6 / 0.312, 0.6 / 0.312))).toEqual({ total: 10, certain: 8, estimated: 1, zeroCost: 1 });
+    for (let i = 1; i < 400; i++) {
+      const income = i * 137.37;
+      const unknown = (income * (i % 7)) / 10;
+      const estimated = (income * (i % 4)) / 10;
+      const p = taxParts(totals(Math.round(income * 31.2) / 100, unknown, estimated));
+      expect(p.certain + p.estimated + p.zeroCost).toBe(p.total);
+      expect(Math.min(p.certain, p.estimated, p.zeroCost)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(p.zeroCost - unknown * 0.312)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(p.estimated - estimated * 0.312)).toBeLessThanOrEqual(1);
+    }
   });
 });

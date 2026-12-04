@@ -333,7 +333,8 @@ export function computeReport(
         pieces.push({
           amount: remaining,
           cost: remaining * m.inrPerToken,
-          acquiredOn: m.acquiredOn ?? null,
+          // A typed purchase date after this sale can't be what was sold here: leave it blank instead.
+          acquiredOn: m.acquiredOn && m.acquiredOn <= when ? m.acquiredOn : null,
           source: m.kind === "estimate" ? "estimate" : "manual",
           note: m.note,
         });
@@ -489,12 +490,31 @@ export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
   ].map((i) => ({ ...i, cumulativeInr: round2(totalTaxInr * i.share) }));
 }
 
+/**
+ * The year's tax split the way the answer shows it, in whole rupees that add up exactly to the
+ * rounded total (each part rounded on its own could be ₹1 off): the part from tokens counted at
+ * ₹0 cost, the part from estimated purchase prices, and the rest, which is certain.
+ */
+export function taxParts(t: TaxReport["totals"]): { total: number; certain: number; estimated: number; zeroCost: number } {
+  const total = Math.round(t.totalTaxInr);
+  const perRupee = TAX_RATE * (1 + CESS_RATE);
+  const zeroCost = Math.min(total, Math.round(t.incomeFromUnknownCostInr * perRupee));
+  const estimated = Math.min(total - zeroCost, Math.round(t.incomeFromEstimatedCostInr * perRupee));
+  return { total, certain: total - zeroCost - estimated, estimated, zeroCost };
+}
+
 /** 2025-06-01 -> 01/06/2025, the date format of the ITR utility. */
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
+/**
+ * Schedule VDA's "Head under which income to be taxed". Most people report crypto as capital gains;
+ * someone whose trading is a business may report it as business income. The 30% is the same.
+ */
+export type IncomeHead = "Capital Gain" | "Business Income";
+
 // Schedule VDA in the ITR form's layout: seven columns, DD/MM/YYYY, whole rupees, 0 for a loss.
 // An unknown acquisition date is left blank on purpose so nobody files a made-up one.
-export function toEfilingCsv(report: TaxReport): string {
+export function toEfilingCsv(report: TaxReport, incomeHead: IncomeHead = "Capital Gain"): string {
   const head = [
     "Sl. No.",
     "Date of Acquisition",
@@ -507,14 +527,14 @@ export function toEfilingCsv(report: TaxReport): string {
   const lines = report.rows.map((r, i) => {
     const cost = Math.round(r.costInr);
     const consideration = Math.round(r.considerationInr);
-    return [i + 1, r.acquiredOn ? ddmmyyyy(r.acquiredOn) : "", ddmmyyyy(r.transferredOn), "Capital Gain", cost, consideration, Math.max(0, consideration - cost)].join(",");
+    return [i + 1, r.acquiredOn ? ddmmyyyy(r.acquiredOn) : "", ddmmyyyy(r.transferredOn), incomeHead, cost, consideration, Math.max(0, consideration - cost)].join(",");
   });
   const total = report.rows.reduce((a, r) => a + Math.max(0, Math.round(r.considerationInr) - Math.round(r.costInr)), 0);
   return [head.map((h) => `"${h}"`).join(","), ...lines, `,,,,,Total,${total}`].join("\n");
 }
 
 /** Schedule VDA rows as CSV, one line per disposal (split by purchase lot). */
-export function toScheduleVdaCsv(report: TaxReport): string {
+export function toScheduleVdaCsv(report: TaxReport, incomeHead: IncomeHead = "Capital Gain"): string {
   const head = [
     "Sl No",
     "Date of acquisition",
@@ -538,7 +558,7 @@ export function toScheduleVdaCsv(report: TaxReport): string {
       i + 1,
       r.acquiredOn ?? "Unknown",
       r.transferredOn,
-      "Capital Gain",
+      incomeHead,
       r.costInr.toFixed(2),
       r.considerationInr.toFixed(2),
       r.incomeInr.toFixed(2),
