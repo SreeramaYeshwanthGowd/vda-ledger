@@ -70,6 +70,8 @@ export default function ReportApp() {
   // The run in progress: whose swaps, from which day, and since when, so the wait can be explained.
   const [pending, setPending] = useState<{ wallets: string[]; fromDay: string; since: number } | null>(null);
   const [error, setError] = useState("");
+  // After a report arrives the form folds into one line, so the answer comes first; "Change wallet or year" opens it again.
+  const [formOpen, setFormOpen] = useState(true);
   const [data, setData] = useState<ApiData | null>(null);
   const [costs, setCosts] = useState<Record<string, CostEntry>>({});
   // Market evidence for tokens with no purchase in the history; fetched right after each report.
@@ -134,10 +136,11 @@ export default function ReportApp() {
     }
   }
 
-  // Bring a new report into view once it has rendered (not on later updates of the same report).
+  // A new report folds the form into one line, so the answer sits just under the top: go there once it has
+  // rendered (not on later updates of the same report). The sticky header would cover a scroll to #results.
   const reportId = data?.generatedAt;
   useEffect(() => {
-    if (reportId) document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (reportId) window.scrollTo({ top: 0, behavior: "smooth" });
   }, [reportId]);
   // While a wallet is read, show what's happening where the answer will appear.
   useEffect(() => {
@@ -187,10 +190,12 @@ export default function ReportApp() {
       const body: ApiData = await res.json();
       if (!res.ok) throw new Error((body as unknown as { error?: string }).error ?? `Request failed (${res.status})`);
       setData(body);
+      setFormOpen(false);
       void fetchEstimates(body);
       if (body.fy === fyOf(new Date())) void fetchHoldings(body);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
+      setFormOpen(true);
     } finally {
       setLoading(false);
     }
@@ -279,9 +284,24 @@ export default function ReportApp() {
     }
   }
 
+  // The form shows until a report is in; then one line says what's shown, with a way back to the form.
+  const showForm = formOpen || (!data && !loading);
+  const shownWallets = data?.wallets ?? pending?.wallets ?? [];
+
   return (
     <VStack gap={8}>
-      {/* Form-two-column: the context on one flank, the form opposite. */}
+      {!showForm ? (
+        <Card padding={4} elevation="low" className="print:hidden">
+          <h1 className="sr-only">How much tax do you owe on your Solana trades?</h1>
+          <HStack gap={3} wrap="wrap" vAlign="center">
+            <Text color="secondary">
+              {shownWallets.length === 1 ? "Wallet" : "Wallets"} {shownWallets.map(shortAddr).join(", ")} · FY {data?.fy ?? fy}
+            </Text>
+            <Button variant="secondary" size="sm" label="Change wallet or year" onClick={() => setFormOpen(true)} />
+          </HStack>
+        </Card>
+      ) : (
+      /* Form-two-column: the context on one flank, the form opposite. */
       <Grid columns={{ minWidth: 380, repeat: "fit" }} gap={10} align="start" className="print:hidden">
         <VStack gap={4}>
           <Badge variant="orange" label="For crypto users in India" />
@@ -428,6 +448,7 @@ export default function ReportApp() {
           </VStack>
         </Card>
       </Grid>
+      )}
 
       {loading && pending && (
         <Card id="working" padding={6} elevation="low" className="print:hidden">
