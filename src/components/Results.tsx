@@ -102,8 +102,6 @@ function Part({ title, hint, children }: { title: string; hint: string; children
 
 /** "If you sold everything you hold today": live prices against the purchases not yet sold. */
 function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number }) {
-  const top = result.holdings.filter((h) => h.valueInr >= DUST_INR).slice(0, 5);
-  const counted = result.holdings.filter((h) => h.valueInr >= DUST_INR).length || result.holdings.length;
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   // Tokens that arrived without a swap we can see count at ₹0 cost, so the extra tax is a ceiling, not an estimate.
   const untraced = result.incomeFromUnknownCostInr > 0;
@@ -120,7 +118,7 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
             {result.extraTaxInr > 0 && allUntraced
               ? `What this wallet holds is worth ${inr(result.valueInr)} at today's prices (${at}), but it came in without a swap we can see (bought on an exchange and sent here, for example), so we can't see what you paid. Moving your own coins in isn't taxed. Only if you sold it all now, and counting it at ₹0 cost, the strictest reading, would it add up to ${inr(result.extraTaxInr)} to this year's tax; what you really paid lowers that.`
               : result.extraTaxInr > 0
-                ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. ${counted === 1 ? "Selling it" : "Selling them all"} now would add ${untraced ? "up to" : "about"} ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
+                ? `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}. Selling it all now would add ${untraced ? "up to" : "about"} ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
                 : `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}, less than you paid for it, so selling it all now would add no tax. The losses can't lower the tax you already owe.`}
           </Text>
           {result.extraTaxInr > 0 && untraced && !allUntraced && (
@@ -138,18 +136,22 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
             <Tile label="This year's tax, then" value={inr(Math.round(taxSoFar) + Math.round(result.extraTaxInr))} note={`Now ${inr(taxSoFar)}`} />
           </Grid>
         )}
-        {top.some((h) => h.incomeInr > 0) && (
+        {result.extraTaxInr > 0 && (
+          // Every holding is on a line (the small ones together), so the lines add up to the tiles above.
           <VStack gap={1}>
-            {top
-              .filter((h) => h.incomeInr > 0)
-              .map((h) => (
-                <HStack key={h.mint} gap={2} wrap="wrap">
-                  <Text weight="semibold">{h.symbol}</Text>
-                  <Text color="secondary" hasTabularNumbers>
-                    worth {inr(h.valueInr)} · gain {inr(h.incomeInr)} · {inr(Math.round(h.incomeInr * 0.3 * 1.04))} more tax
-                  </Text>
-                </HStack>
-              ))}
+            {result.lines.map((l) => (
+              <HStack key={l.symbol ?? "other"} gap={2} wrap="wrap">
+                <Text weight="semibold">
+                  {l.symbol ??
+                    (l.allSmall
+                      ? `${qty(l.count)} small balance${l.count === 1 ? ` (under ${inr(DUST_INR)})` : `s (each under ${inr(DUST_INR)})`}`
+                      : `${qty(l.count)} other token${l.count === 1 ? "" : "s"}`)}
+                </Text>
+                <Text color="secondary" hasTabularNumbers>
+                  worth {inr(l.valueInr)} · {l.incomeInr > 0 ? `gain ${inr(l.incomeInr)} · ${inr(l.extraTaxInr)} more tax` : "no gain"}
+                </Text>
+              </HStack>
+            ))}
           </VStack>
         )}
         <Text type="supporting" color="secondary">

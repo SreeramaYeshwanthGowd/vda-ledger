@@ -35,8 +35,23 @@ export interface HoldingValue {
   unknownCostAmount: number;
 }
 
+/** One line of the list under the totals. The lines add up exactly to the totals, tax included. */
+export interface SoldTodayLine {
+  /** the token's symbol; null for the line that gathers every holding not listed on its own */
+  symbol: string | null;
+  /** how many holdings the line stands for (1 for a token) */
+  count: number;
+  /** true when every holding on an "other" line is worth under DUST_INR */
+  allSmall: boolean;
+  valueInr: number;
+  incomeInr: number;
+  extraTaxInr: number;
+}
+
 export interface IfSoldToday {
   holdings: HoldingValue[];
+  /** the biggest holdings one per line, then one line for the rest */
+  lines: SoldTodayLine[];
   valueInr: number;
   incomeInr: number;
   /** part of incomeInr from tokens with no purchase we can see */
@@ -47,8 +62,26 @@ export interface IfSoldToday {
 
 const round = (x: number) => Math.round(x);
 
-/** Holdings worth less than this are left out of the list (still counted in the totals). */
+/** Holdings worth less than this don't get a line of their own; they're added up on the "other" line. */
 export const DUST_INR = 100;
+/** At most this many holdings get a line of their own. */
+export const LINES_SHOWN = 5;
+
+/** Splits a whole-rupee total in proportion to the weights, in whole rupees that sum to it exactly (largest remainder). */
+export function apportion(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (!(sum > 0) || !(total > 0)) return weights.map(() => 0);
+  const raw = weights.map((w) => (total * w) / sum);
+  const out = raw.map((r) => Math.floor(r));
+  let left = total - out.reduce((s, x) => s + x, 0);
+  const fraction = (i: number) => raw[i] - Math.floor(raw[i]);
+  for (const i of raw.map((_, i) => i).sort((a, b) => fraction(b) - fraction(a))) {
+    if (left <= 0) break;
+    out[i]++;
+    left--;
+  }
+  return out;
+}
 
 export function ifSoldToday(
   openLots: OpenLot[],
@@ -90,11 +123,33 @@ export function ifSoldToday(
   const incomeInr = holdings.reduce((s, h) => s + h.incomeInr, 0);
   const incomeFromUnknownCostInr = round(holdings.reduce((s, h) => s + (h.amount ? (h.unknownCostAmount / h.amount) * h.valueInr : 0), 0));
   const tax = round(incomeInr * TAX_RATE);
+  const extraTaxInr = tax + round(tax * CESS_RATE);
+
+  // The biggest holdings get a line each; everything else (small balances included) shares one line, so the
+  // lines always add up to the totals. The tax is split in whole rupees that sum to the total exactly.
+  const listed = holdings.filter((h) => h.valueInr >= DUST_INR).slice(0, LINES_SHOWN);
+  const rest = holdings.filter((h) => !listed.includes(h));
+  const lines: SoldTodayLine[] = listed.map((h) => ({ symbol: h.symbol, count: 1, allSmall: false, valueInr: h.valueInr, incomeInr: h.incomeInr, extraTaxInr: 0 }));
+  if (rest.length)
+    lines.push({
+      symbol: null,
+      count: rest.length,
+      allSmall: rest.every((h) => h.valueInr < DUST_INR),
+      valueInr: rest.reduce((s, h) => s + h.valueInr, 0),
+      incomeInr: rest.reduce((s, h) => s + h.incomeInr, 0),
+      extraTaxInr: 0,
+    });
+  apportion(
+    extraTaxInr,
+    lines.map((l) => l.incomeInr),
+  ).forEach((t, i) => (lines[i].extraTaxInr = t));
+
   return {
     holdings,
+    lines,
     valueInr: holdings.reduce((s, h) => s + h.valueInr, 0),
     incomeInr,
     incomeFromUnknownCostInr,
-    extraTaxInr: tax + round(tax * CESS_RATE),
+    extraTaxInr,
   };
 }
