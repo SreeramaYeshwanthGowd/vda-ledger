@@ -77,7 +77,7 @@ export async function loadReportData(wallets: string[], fy: string, historyYears
   if (stats.repriced)
     warnings.push(`${stats.repriced} swap(s) had prices on the two sides that disagreed by more than 3x; we valued them by the SOL or stablecoin side. They're marked "price checked" in the table.`);
   if (stats.anomalous) warnings.push(`${stats.anomalous} swap(s) were flagged by Coingecko as having unusual prices. They're marked "unusual price" in the table.`);
-  if (to < end) warnings.push(`The year isn't over yet: this covers swaps up to ${to.toISOString().slice(0, 10)}.`);
+  // A year still running isn't a warning: the answer's heading already says "up to <date>".
 
   return { fy, wallets, from: from.toISOString(), to: to.toISOString(), swaps, rates, warnings, generatedAt: now.toISOString() };
 }

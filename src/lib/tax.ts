@@ -157,6 +157,21 @@ export function fyError(fy: string, now = new Date()): string | null {
   return null;
 }
 
+/** The financial year before `fy`: "2026-27" -> "2025-26". */
+export function previousFy(fy: string): string {
+  const y = Number(fy.slice(0, 4));
+  return `${y - 1}-${String(y % 100).padStart(2, "0")}`;
+}
+
+/** How many of `swaps` happened in financial year `fy` (Indian time). */
+export function swapsInFy(swaps: Swap[], fy: string): number {
+  const { start, end } = fyBounds(fy);
+  return swaps.filter((s) => {
+    const t = Date.parse(s.time);
+    return t >= start.getTime() && t <= end.getTime();
+  }).length;
+}
+
 /** Calendar date in India for a timestamp: YYYY-MM-DD. */
 export function istDate(iso: string): string {
   return new Date(new Date(iso).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);

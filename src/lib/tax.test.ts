@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { advanceTaxSchedule, computeReport, fyBounds, fyError, fyOf, istDate, rateAt, toEfilingCsv, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
+import {
+  advanceTaxSchedule,
+  computeReport,
+  fyBounds,
+  fyError,
+  fyOf,
+  istDate,
+  previousFy,
+  rateAt,
+  swapsInFy,
+  toEfilingCsv,
+  toScheduleVdaCsv,
+  type RateSeries,
+  type Swap,
+} from "./tax";
 
 const USDC = { mint: "USDC", symbol: "USDC" };
 const BONK = { mint: "BONK", symbol: "BONK" };
@@ -43,6 +57,19 @@ describe("financial year helpers", () => {
     expect(fyError("2026", now)).toMatch(/like 2025-26/);
     expect(fyError("", now)).toMatch(/like 2025-26/);
     expect(fyError("2026-27", new Date("2026-03-31T18:00:00Z"))).toMatch(/hasn't started/); // 23:30 IST on 31 Mar 2026
+  });
+
+  it("finds the year before, and counts the swaps in a year by Indian time", () => {
+    expect(previousFy("2026-27")).toBe("2025-26");
+    expect(previousFy("2000-01")).toBe("1999-00");
+    const swaps = [
+      swap("2025-03-31T18:00:00Z", [USDC, 1, 1], [BONK, 1, 1]), // 23:30 IST on 31 Mar: FY 2024-25
+      swap("2025-03-31T19:00:00Z", [USDC, 1, 1], [BONK, 1, 1]), // 00:30 IST on 1 Apr: FY 2025-26
+      swap("2026-01-15T10:00:00Z", [USDC, 1, 1], [BONK, 1, 1]),
+    ];
+    expect(swapsInFy(swaps, "2025-26")).toBe(2);
+    expect(swapsInFy(swaps, "2024-25")).toBe(1);
+    expect(swapsInFy(swaps, "2026-27")).toBe(0);
   });
 
   it("looks up the latest rate at or before a time", () => {

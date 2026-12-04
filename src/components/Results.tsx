@@ -19,6 +19,7 @@ import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
+import { SAMPLE_WALLETS } from "@/lib/samples";
 import type { CostEntry } from "./ReportApp";
 import Waiting from "./Waiting";
 
@@ -33,6 +34,10 @@ interface Props {
   estimating: boolean;
   /** when this run started (Date.now()), to show how long the wait has been */
   since: number;
+  /** the year before, if the wallet swapped in it: offered when this year has no swaps */
+  earlier: { fy: string; swaps: number } | null;
+  /** run the report again for another financial year */
+  onPickFy: (fy: string) => void;
   /** the report shown uses those estimates */
   usingEstimates: boolean;
   canUseEstimates: boolean;
@@ -90,8 +95,10 @@ function Level({ n, title, hint, children }: { n: number; title: string; hint: s
 /** "If you sold everything you hold today": live prices against the purchases not yet sold. */
 function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number }) {
   const top = result.holdings.filter((h) => h.valueInr >= DUST_INR).slice(0, 5);
-  const counted = result.holdings.filter((h) => h.valueInr >= DUST_INR).length;
+  const counted = result.holdings.filter((h) => h.valueInr >= DUST_INR).length || result.holdings.length;
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  // Tokens that arrived without a swap we can see count at ₹0 cost, so the extra tax is a ceiling, not an estimate.
+  const untraced = result.incomeFromUnknownCostInr > 0;
   return (
     <Card padding={6} elevation="low">
       <VStack gap={4}>
@@ -101,14 +108,20 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
           </Text>
           <Text color="secondary">
             {result.extraTaxInr > 0
-              ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. Selling them all now would add about ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
+              ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. ${counted === 1 ? "Selling it" : "Selling them all"} now would add ${untraced ? "up to" : "about"} ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
               : `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}, less than you paid for it, so selling it all now would add no tax. The losses can't lower the tax you already owe.`}
           </Text>
+          {result.extraTaxInr > 0 && untraced && (
+            <Text color="secondary">
+              {inr(result.incomeFromUnknownCostInr)} of what you hold came into the wallet without a swap we can see (bought on an exchange and sent here, for example), so
+              it counts at ₹0 cost, the strictest reading. Whatever you really paid for it lowers that extra tax.
+            </Text>
+          )}
         </VStack>
         {result.extraTaxInr > 0 && (
           <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
             <Tile label="Worth today" value={inr(result.valueInr)} />
-            <Tile label="Extra tax if sold today" value={inr(result.extraTaxInr)} tone="accent" />
+            <Tile label={untraced ? "Extra tax if sold today, at most" : "Extra tax if sold today"} value={inr(result.extraTaxInr)} tone="accent" />
             <Tile label="This year's tax, then" value={inr(taxSoFar + result.extraTaxInr)} note={`Now ${inr(taxSoFar)}`} />
           </Grid>
         )}
@@ -128,7 +141,6 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
         )}
         <Text type="supporting" color="secondary">
           Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
-          {result.incomeFromUnknownCostInr > 0 && ` ${inr(result.incomeFromUnknownCostInr)} of the gains is from tokens with no purchase we can see, counted at ₹0 cost.`}
           {data.unpricedCount > 0 && ` ${data.unpricedCount} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
         </Text>
         <Attribution />
@@ -230,6 +242,8 @@ export default function Results({
   onCost,
   estimating,
   since,
+  earlier,
+  onPickFy,
   usingEstimates,
   canUseEstimates,
   onToggleEstimates,
@@ -257,6 +271,10 @@ export default function Results({
   // Tokens still counted as free first: those are the ones worth typing a price for.
   const needsPrice = [...report.unknownCost].sort((a, b) => Number(b.source === "unknown") - Number(a.source === "unknown"));
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
+  // No swaps at all in the year (priced or not): nothing to break down, file or share.
+  const noSwaps = report.swapsInYear === 0 && report.unpriced.length === 0;
+  // Only a sample wallet's owner could sign for it, so point at a real signed report instead.
+  const isSample = wallets.every((w) => SAMPLE_WALLETS.has(w));
 
   const [showAllUnknown, setShowAllUnknown] = useState(false);
   const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
@@ -309,25 +327,54 @@ export default function Results({
                   </Text>
                 )}
               </VStack>
+            ) : noSwaps ? (
+              // Nothing to report: say why, and where else to look, instead of a page of ₹0.
+              <VStack gap={3}>
+                <Heading level={3} type="display-2">
+                  No swaps in FY {report.fy}
+                </Heading>
+                <Text type="large" color="secondary">
+                  {wallets.length > 1 ? "These wallets" : "This wallet"} made no swaps in Solana trading apps{" "}
+                  {isCurrentYear ? `from 1 Apr ${report.fy.slice(0, 4)} to ${niceDate(coveredTo)}` : `in FY ${report.fy}`}, so there&apos;s no tax to work out here.
+                </Text>
+                {earlier && (
+                  <HStack gap={3} vAlign="center" wrap="wrap">
+                    <Button variant="primary" label={`See FY ${earlier.fy}`} onClick={() => onPickFy(earlier.fy)} />
+                    <Text color="secondary">
+                      {wallets.length > 1 ? "They" : "It"} made {qty(earlier.swaps)} swap{earlier.swaps === 1 ? "" : "s"} that year.
+                    </Text>
+                  </HStack>
+                )}
+                <VStack gap={1}>
+                  <Text color="secondary">
+                    Trade from another wallet, or through a trading bot? Add it above with &ldquo;+ Add another wallet you own&rdquo;.
+                  </Text>
+                  <Text color="secondary">
+                    Only moved coins in from an exchange? Moving your own coins isn&apos;t a sale, so it isn&apos;t taxed. Trades made on the exchange itself aren&apos;t
+                    read here; the exchange&apos;s own tax report covers them.
+                  </Text>
+                </VStack>
+              </VStack>
             ) : (
               <VStack gap={2}>
                 <Heading level={3} type="display-2">
                   No tax due on these swaps
                 </Heading>
                 <Text type="large" color="secondary">
-                  {report.swapsInYear ? "None of your swaps this year made a gain." : "We found no swaps from this wallet in this year."} Any sales still go in Schedule
-                  VDA, with income of ₹0.
+                  None of your swaps this year made a gain. They still go in Schedule VDA, with income of ₹0.
                 </Text>
               </VStack>
             )}
-            <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
-              <Tile label="Tax to pay (30% + 4%)" value={inr(t.totalTaxInr)} tone="accent" />
-              <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
-              <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
-              <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
-            </Grid>
+            {!noSwaps && (
+              <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
+                <Tile label="Tax to pay (30% + 4%)" value={inr(t.totalTaxInr)} tone="accent" />
+                <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
+                <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
+                <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
+              </Grid>
+            )}
             <Attribution />
-            {wallets.length === 1 && !estimating && <ShareRow wallet={wallets[0]} fy={report.fy} typedPrices={Object.keys(costs).length > 0} />}
+            {wallets.length === 1 && !estimating && !noSwaps && <ShareRow wallet={wallets[0]} fy={report.fy} typedPrices={Object.keys(costs).length > 0} />}
           </VStack>
         </Card>
 
@@ -447,142 +494,156 @@ export default function Results({
         )}
       </Level>
 
-      {/* Levels 2-4: zoom from tokens to sales to the purchase lots each sale used. */}
-      <Level
-        n={2}
-        title="Where the number comes from"
-        hint="Open a token to see each time you sold it, and open a sale to see which purchases it used up (oldest first). Every sale links to its Solana transaction."
-      >
-        {fullTree.length ? (
-          <Card padding={0}>
-            <TreeTable data={tree} />
-          </Card>
-        ) : (
-          <Card variant="muted" padding={6}>
-            <Text color="secondary">Nothing to report for this year.</Text>
-          </Card>
-        )}
-        {fullTree.length > TOKENS_SHOWN && (
-          <HStack>
-            <Button
-              variant="secondary"
-              size="sm"
-              label={showAllTokens ? "Show the top tokens only" : `Show all ${fullTree.length} tokens`}
-              onClick={() => setShowAllTokens((s) => !s)}
-            />
-          </HStack>
-        )}
-        <Attribution />
-      </Level>
-
-      {/* The deliverable. */}
-      <Level
-        n={3}
-        title="Your Schedule VDA"
-        hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${qty(report.rows.length)} lines, one per sale and the purchase it's matched to.`}
-      >
-        <Grid columns={{ minWidth: 340, repeat: "fit" }} gap={4}>
-          <Card padding={5}>
-            <VStack gap={3}>
-              <Heading level={3}>Download</Heading>
-              <Text color="secondary">
-                The ITR file has Schedule VDA&apos;s seven columns exactly as the form lays them out (DD/MM/YYYY dates, whole rupees, nil for a loss), ready to copy into
-                the return. The detailed file adds the token, amount, how each cost was found and a link to every transaction, for your CA.
-              </Text>
-              <HStack gap={2} wrap="wrap" className="print:hidden">
-                <Button variant="primary" label="Download for ITR" onClick={() => download(`${fileBase}-itr.csv`, toEfilingCsv(report), "text/csv")} />
-                <Button variant="secondary" label="Detailed CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
-                <Button variant="ghost" label="Print / save PDF" onClick={() => window.print()} />
+      {!noSwaps && (
+        <>
+          {/* Levels 2-4: zoom from tokens to sales to the purchase lots each sale used. */}
+          <Level
+            n={2}
+            title="Where the number comes from"
+            hint="Open a token to see each time you sold it, and open a sale to see which purchases it used up (oldest first). Every sale links to its Solana transaction."
+          >
+            {fullTree.length ? (
+              <Card padding={0}>
+                <TreeTable data={tree} />
+              </Card>
+            ) : (
+              <Card variant="muted" padding={6}>
+                <Text color="secondary">Nothing to report for this year.</Text>
+              </Card>
+            )}
+            {fullTree.length > TOKENS_SHOWN && (
+              <HStack>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={showAllTokens ? "Show the top tokens only" : `Show all ${fullTree.length} tokens`}
+                  onClick={() => setShowAllTokens((s) => !s)}
+                />
               </HStack>
-              {report.rows.some((r) => !r.acquiredOn) && (
-                <Text type="supporting" color="secondary">
-                  Lines with no known purchase date have that cell left blank. Estimate or enter the missing prices above to fill them.
-                </Text>
-              )}
-            </VStack>
-          </Card>
+            )}
+            <Attribution />
+          </Level>
 
-          <Card padding={5}>
-            <VStack gap={3}>
-              <Heading level={3}>Prove the wallet is yours</Heading>
-              <Text color="secondary">
-                A wallet address doesn&apos;t say who owns it. Sign a short message (no fee, moves no funds) and anyone can check on the Verify page that the owner
-                produced this exact file. Then, if you like, record the file&apos;s fingerprint (a short code that changes if one character of the file changes) on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
-              </Text>
-              {proof ? (
-                <VStack gap={2}>
-                  <Card variant="muted" padding={3}>
-                    <Text type="code" wordBreak="break-all">
-                      {proof.message}
-                    </Text>
-                  </Card>
-                  <Text type="supporting" color="secondary" wordBreak="break-all">
-                    Signature: {proof.signature}
+          {/* The deliverable. */}
+          <Level
+            n={3}
+            title="Your Schedule VDA"
+            hint={`Schedule VDA is the crypto section of your income-tax return (ITR). Yours has ${qty(report.rows.length)} lines, one per sale and the purchase it's matched to.`}
+          >
+            <Grid columns={{ minWidth: 340, repeat: "fit" }} gap={4}>
+              <Card padding={5}>
+                <VStack gap={3}>
+                  <Heading level={3}>Download</Heading>
+                  <Text color="secondary">
+                    The ITR file has Schedule VDA&apos;s seven columns exactly as the form lays them out (DD/MM/YYYY dates, whole rupees, nil for a loss), ready to copy
+                    into the return. The detailed file adds the token, amount, how each cost was found and a link to every transaction, for your CA.
                   </Text>
-                  {proof.anchorTx && (
-                    <Banner
-                      status="success"
-                      title="Recorded on Solana"
-                      description={
-                        <Link href={`https://solscan.io/tx/${proof.anchorTx}`} isExternalLink>
-                          See the transaction on Solscan
-                        </Link>
-                      }
-                      collapsible={false}
-                    />
-                  )}
                   <HStack gap={2} wrap="wrap" className="print:hidden">
-                    {!proof.anchorTx && canAnchor && (
-                      <Button variant="primary" label="Record on Solana" isLoading={anchoring} onClick={onAnchor} />
-                    )}
-                    <Button
-                      variant="secondary"
-                      label="Download proof"
-                      onClick={() => download(`${fileBase}-proof.json`, JSON.stringify(proof, null, 2), "application/json")}
-                    />
+                    <Button variant="primary" label="Download for ITR" onClick={() => download(`${fileBase}-itr.csv`, toEfilingCsv(report), "text/csv")} />
+                    <Button variant="secondary" label="Detailed CSV" onClick={() => download(`${fileBase}.csv`, toScheduleVdaCsv(report), "text/csv")} />
+                    <Button variant="ghost" label="Print / save PDF" onClick={() => window.print()} />
                   </HStack>
-                </VStack>
-              ) : (
-                <VStack gap={2} className="print:hidden">
-                  {signStatus.length > 1 && (
+                  {report.rows.some((r) => !r.acquiredOn) && (
                     <Text type="supporting" color="secondary">
-                      This report covers {signStatus.length} wallets, so each one signs. Your wallet shows one account at a time: switch to the next account there,
-                      connect it above, then sign.
+                      Lines with no known purchase date have that cell left blank. Estimate or enter the missing prices above to fill them.
                     </Text>
                   )}
-                  {signStatus.map((s) => (
-                    <HStack key={s.address} gap={2} vAlign="center" wrap="wrap">
-                      {signStatus.length > 1 && <Text hasTabularNumbers>{shortAddr(s.address)}</Text>}
-                      {s.signed ? (
-                        <Badge variant="success" label="Signed" />
-                      ) : (
-                        <Button
-                          variant={signStatus.length > 1 ? "secondary" : "primary"}
-                          size={signStatus.length > 1 ? "sm" : undefined}
-                          label={s.walletName ? `Sign with ${s.walletName}` : "Connect this wallet above to sign"}
-                          isDisabled={!s.walletName}
-                          onClick={() => onSign(s.address)}
+                </VStack>
+              </Card>
+
+              <Card padding={5}>
+                <VStack gap={3}>
+                  <Heading level={3}>Prove the wallet is yours</Heading>
+                  <Text color="secondary">
+                    A wallet address doesn&apos;t say who owns it. Sign a short message (no fee, moves no funds) and anyone can check on the{" "}
+                    <Link href="/verify">Verify page</Link> that the owner produced this exact file. Then, if you like, record the file&apos;s fingerprint (a short code
+                    that changes if one character of the file changes) on Solana: a permanent, timestamped proof that costs about ₹0.05 in fees.
+                  </Text>
+                  {proof ? (
+                    <VStack gap={2}>
+                      <Card variant="muted" padding={3}>
+                        <Text type="code" wordBreak="break-all">
+                          {proof.message}
+                        </Text>
+                      </Card>
+                      <Text type="supporting" color="secondary" wordBreak="break-all">
+                        Signature: {proof.signature}
+                      </Text>
+                      {proof.anchorTx && (
+                        <Banner
+                          status="success"
+                          title="Recorded on Solana"
+                          description={
+                            <Link href={`https://solscan.io/tx/${proof.anchorTx}`} isExternalLink>
+                              See the transaction on Solscan
+                            </Link>
+                          }
+                          collapsible={false}
                         />
                       )}
-                    </HStack>
-                  ))}
-                  {signStatus.some((s) => !s.walletName && !s.signed) && (
-                    <Text type="supporting" color="secondary">
-                      Signing needs the wallet extension (Phantom, Solflare or Backpack) for the {signStatus.length > 1 ? "addresses" : "address"} in this report. The
-                      report itself works without it.
-                    </Text>
+                      <HStack gap={2} wrap="wrap" className="print:hidden">
+                        {!proof.anchorTx && canAnchor && (
+                          <Button variant="primary" label="Record on Solana" isLoading={anchoring} onClick={onAnchor} />
+                        )}
+                        <Button
+                          variant="secondary"
+                          label="Download proof"
+                          onClick={() => download(`${fileBase}-proof.json`, JSON.stringify(proof, null, 2), "application/json")}
+                        />
+                      </HStack>
+                    </VStack>
+                  ) : isSample ? (
+                    <VStack gap={2} className="print:hidden">
+                      <Text type="supporting" color="secondary">
+                        This is a sample wallet, so only its owner can sign for it. See what a signed report looks like when someone checks it:
+                      </Text>
+                      <HStack>
+                        <Button variant="secondary" label="Check a real signed report" href="/verify?sample=1" />
+                      </HStack>
+                    </VStack>
+                  ) : (
+                    <VStack gap={2} className="print:hidden">
+                      {signStatus.length > 1 && (
+                        <Text type="supporting" color="secondary">
+                          This report covers {signStatus.length} wallets, so each one signs. Your wallet shows one account at a time: switch to the next account
+                          there, connect it above, then sign.
+                        </Text>
+                      )}
+                      {signStatus.map((s) => (
+                        <HStack key={s.address} gap={2} vAlign="center" wrap="wrap">
+                          {signStatus.length > 1 && <Text hasTabularNumbers>{shortAddr(s.address)}</Text>}
+                          {s.signed ? (
+                            <Badge variant="success" label="Signed" />
+                          ) : (
+                            <Button
+                              variant={signStatus.length > 1 ? "secondary" : "primary"}
+                              size={signStatus.length > 1 ? "sm" : undefined}
+                              label={s.walletName ? `Sign with ${s.walletName}` : "Connect this wallet above to sign"}
+                              isDisabled={!s.walletName}
+                              onClick={() => onSign(s.address)}
+                            />
+                          )}
+                        </HStack>
+                      ))}
+                      {signStatus.some((s) => !s.walletName && !s.signed) && (
+                        <Text type="supporting" color="secondary">
+                          Signing needs the wallet extension (Phantom, Solflare or Backpack) for the {signStatus.length > 1 ? "addresses" : "address"} in this
+                          report. The report itself works without it.
+                        </Text>
+                      )}
+                    </VStack>
                   )}
+                  {error && <Banner status="error" title={error} collapsible={false} />}
                 </VStack>
-              )}
-              {error && <Banner status="error" title={error} collapsible={false} />}
-            </VStack>
-          </Card>
-        </Grid>
-        <Text type="supporting" color="secondary">
-          Covers swaps in Solana trading apps (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades, transfers, staking
-          rewards, airdrops, NFT sales and surcharge for very high incomes. Not tax advice; check your return with a chartered accountant.
-        </Text>
-      </Level>
+              </Card>
+            </Grid>
+            <Text type="supporting" color="secondary">
+              Covers swaps in Solana trading apps (Jupiter, Raydium, Orca, Meteora, Pump and others) as recorded by Coingecko. Not covered: exchange trades,
+              transfers, staking rewards, airdrops, NFT sales and surcharge for very high incomes. Not tax advice; check your return with a chartered accountant.
+            </Text>
+          </Level>
+        </>
+      )}
     </>
   );
 }

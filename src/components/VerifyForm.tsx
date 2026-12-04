@@ -32,8 +32,13 @@ export default function VerifyForm() {
 
   useEffect(() => {
     fetch(SAMPLE_PROOF, { method: "HEAD" })
-      .then((r) => setHasSample(r.ok))
+      .then((r) => {
+        setHasSample(r.ok);
+        // /verify?sample=1, linked from a sample wallet's report: check the sample proof straight away.
+        if (r.ok && new URLSearchParams(window.location.search).has("sample")) void trySample();
+      })
       .catch(() => setHasSample(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function trySample() {

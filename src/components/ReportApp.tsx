@@ -16,7 +16,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
-import { computeReport, estimateInputs, fyBounds, fyOf, istDate, rateAt, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -94,6 +94,13 @@ export default function ReportApp() {
   );
   // The strictest figure: every token with no known purchase counted as free. An upper bound.
   const strictReport = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
+  // The year before, if the history already read shows swaps in it: offered when this year has none.
+  const earlier = useMemo(() => {
+    if (!data) return null;
+    const fy = previousFy(data.fy);
+    const swaps = fyError(fy) ? 0 : swapsInFy(data.swaps, fy);
+    return swaps ? { fy, swaps } : null;
+  }, [data]);
   // A signature covers one exact report; any change to the numbers drops it.
   const current = signing && signing.report === report ? signing : null;
   const reportWallets = data?.wallets ?? [];
@@ -443,6 +450,11 @@ export default function ReportApp() {
             onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
             estimating={estimating}
             since={pending?.since ?? 0}
+            earlier={earlier}
+            onPickFy={(f) => {
+              setFy(f);
+              void run(data.wallets, f);
+            }}
             usingEstimates={useEstimates && !!estimates}
             canUseEstimates={!!estimates}
             onToggleEstimates={() => setUseEstimates((u) => !u)}
