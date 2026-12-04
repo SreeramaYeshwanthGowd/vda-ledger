@@ -1,5 +1,5 @@
 import "server-only";
-import { coinInrSeries, tokenSymbols, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
+import { coinInrSeries, pool, tokenSymbols, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
 import type { HoldingsData } from "./holdings";
 import { walletBalances } from "./solana-rpc";
 import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
@@ -45,8 +45,19 @@ export async function loadHoldings(wallets: string[]): Promise<HoldingsData> {
   };
 }
 
-/** Every swap from `historyYears` before the financial year up to its end (or now), plus USD/INR rates. */
-export async function loadReportData(wallets: string[], fy: string, historyYears: number): Promise<ReportData> {
+const NO_SYMBOLS = new Map<string, string>();
+
+/**
+ * Every swap from `historyYears` before the financial year up to its end (or now), plus USD/INR rates.
+ * `onFirstPass` gets the swaps as soon as they're read, before the symbols and on-chain checks are in,
+ * so a caller can start on what it needs next (see buildReport).
+ */
+export async function loadReportData(
+  wallets: string[],
+  fy: string,
+  historyYears: number,
+  onFirstPass?: (swaps: Swap[], span: { from: Date; to: Date }) => void,
+): Promise<ReportData> {
   const { start, end } = fyBounds(fy);
   const now = new Date();
   const to = end < now ? end : now;
@@ -54,17 +65,23 @@ export async function loadReportData(wallets: string[], fy: string, historyYears
 
   const raw = await Promise.all(wallets.map((w) => walletTrades(w, from, to)));
   const mints = raw.flat().flatMap((t) => [t.attributes.from_token_address, t.attributes.to_token_address]);
-  const [symbols, rates] = await Promise.all([tokenSymbols(mints), usdInrRates(from, to)]);
 
   // Where the feed's legs look broken, read what really moved from the chain and normalize again.
-  const firstPass = wallets.map((w, i) => toSwaps(w, raw[i], symbols));
-  const checks = await Promise.all(wallets.map((w, i) => chainDeltas(w, suspectTxs(firstPass[i].swaps))));
+  // Symbols are only labels, so a first pass without them already shows which transactions to check,
+  // and the symbol lookup and the chain reads can run side by side.
+  const firstPass = wallets.map((w, i) => toSwaps(w, raw[i], NO_SYMBOLS));
+  onFirstPass?.(firstPass.flatMap((p) => p.swaps), { from, to });
+  const [symbols, rates, checks] = await Promise.all([
+    tokenSymbols(mints),
+    usdInrRates(from, to),
+    Promise.all(wallets.map((w, i) => chainDeltas(w, suspectTxs(firstPass[i].swaps)))),
+  ]);
 
   const swaps: Swap[] = [];
   const stats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0, onchain: 0 };
   let unchecked = 0;
   wallets.forEach((w, i) => {
-    const r = checks[i].deltas.size ? toSwaps(w, raw[i], symbols, checks[i].deltas) : firstPass[i];
+    const r = toSwaps(w, raw[i], symbols, checks[i].deltas);
     swaps.push(...r.swaps);
     for (const k of Object.keys(stats) as (keyof typeof stats)[]) stats[k] += r.stats[k];
     unchecked += checks[i].failed;
@@ -104,44 +121,53 @@ export interface EstimateData {
   failedMints: number;
 }
 
-/** Runs `fn` over `items`, at most `limit` at a time. */
-async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) await fn(items[next++]);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+/** Every token sent into the wallets over the period (Coingecko lists SPL tokens, not native SOL). */
+function transfersIn(wallets: string[], from: Date, to: Date): Promise<WalletTransfer[]> {
+  const p = Promise.all(wallets.map((w) => walletTransfersIn(w, from, to))).then((all) => all.flat());
+  p.catch(() => {}); // awaited by the caller; this only keeps a failure from counting as unhandled meanwhile
+  return p;
 }
 
-/** Market evidence for tokens sold without a known purchase. See Estimates in tax.ts. */
-export async function loadEstimates(wallets: string[], mints: string[], from: Date, to: Date, first: Date): Promise<EstimateData> {
-  const [transfers, usdInr] = await Promise.all([
-    Promise.all(wallets.map((w) => walletTransfersIn(w, from, to))).then((all) => all.flat()),
-    usdInrRates(from, to),
-  ]);
+/**
+ * Market evidence for tokens sold without a known purchase. See Estimates in tax.ts.
+ * `transfers` can be passed in when the caller already started reading them (see buildReport).
+ */
+export async function loadEstimates(
+  wallets: string[],
+  mints: string[],
+  from: Date,
+  to: Date,
+  first: Date,
+  transfers: Promise<WalletTransfer[]> = transfersIn(wallets, from, to),
+): Promise<EstimateData> {
+  const usdInr = await usdInrRates(from, to);
 
-  // One daily INR series per token: listed coins directly, onchain tokens from USD candles.
-  // A few at a time: 40 at once trips the rate limit, and a token that silently fails counts as free.
+  // One daily INR series per token: listed coins directly, onchain tokens from USD candles. Read while
+  // the transfers load (neither needs the other), a few at a time: 40 at once trips the rate limit,
+  // and a token that silently fails counts as free.
   const series: Record<string, RateSeries> = {};
   let failedMints = 0;
-  await pool(mints, 6, async (mint) => {
-    try {
-      const coinId = LISTED[mint];
-      const s = coinId
-        ? await coinInrSeries(coinId, from, to)
-        : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
-      if (s.length) series[mint] = s;
-    } catch (e) {
-      failedMints++;
-      console.warn(`price series failed for ${mint}:`, e instanceof Error ? e.message : e);
-    }
-  });
+  const [arrivals] = await Promise.all([
+    transfers,
+    pool(mints, 6, async (mint) => {
+      try {
+        const coinId = LISTED[mint];
+        const s = coinId
+          ? await coinInrSeries(coinId, from, to)
+          : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
+        if (s.length) series[mint] = s;
+      } catch (e) {
+        failedMints++;
+        console.warn(`price series failed for ${mint}:`, e instanceof Error ? e.message : e);
+      }
+    }),
+  ]);
 
   const wanted = new Set(mints);
   const own = new Set(wallets);
   const lots: EstimateData["lots"] = [];
   let firstMs = first.getTime();
-  for (const t of transfers) {
+  for (const t of arrivals) {
     const a = t.attributes;
     const ms = Date.parse(a.block_timestamp);
     firstMs = Math.min(firstMs, ms);
@@ -156,16 +182,25 @@ export async function loadEstimates(wallets: string[], mints: string[], from: Da
   return { lots, series, firstActivity: new Date(firstMs).toISOString(), failedMints };
 }
 
+/** A stand-in USD/INR rate: enough to see which tokens lack a purchase, which doesn't depend on rupee values. */
+const ONE_TO_ONE: RateSeries = [[0, 1]];
+
 /** The whole report in one go, estimates included: what the website shows by default. */
 export async function buildReport(
   wallets: string[],
   fy: string,
   historyYears = 1,
 ): Promise<{ data: ReportData; report: TaxReport; estimated: boolean; failedMints: number }> {
-  const data = await loadReportData(wallets, fy, historyYears);
+  // Transfers in don't depend on the swaps. Once the first pass shows that some tokens were sold with
+  // no purchase in the history (so estimates will be needed), start reading them while the on-chain
+  // checks finish, instead of after: about five seconds less on a busy wallet.
+  const early: { transfers?: Promise<WalletTransfer[]> } = {};
+  const data = await loadReportData(wallets, fy, historyYears, (swaps, span) => {
+    if (estimateInputs(swaps, ONE_TO_ONE, fy)) early.transfers = transfersIn(wallets, span.from, span.to);
+  });
   const input = estimateInputs(data.swaps, data.rates, data.fy);
   if (!input) return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false, failedMints: 0 };
-  const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first));
+  const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first), early.transfers);
   const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, firstActivity: est.firstActivity };
   return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true, failedMints: est.failedMints };
 }

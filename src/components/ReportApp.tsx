@@ -432,8 +432,8 @@ export default function ReportApp() {
               Reading every swap from {pending.wallets.length === 1 ? shortAddr(pending.wallets[0]) : `your ${pending.wallets.length} wallets`}
             </Heading>
             <Text color="secondary" textWrap="pretty">
-              Coingecko lists each swap since {niceDate(pending.fromDay)} with the dollar price of both tokens at that moment, and we turn each one into rupees. Most
-              wallets are done in under 20 seconds. One with thousands of swaps can take up to a minute the first time; after that it&apos;s quick.
+              Coingecko lists each swap since {niceDate(pending.fromDay)} with the dollar price of both tokens at that moment, and we turn each one into rupees. The
+              first look usually takes 5 to 15 seconds, a little longer for a wallet with thousands of swaps; after that it&apos;s quick.
             </Text>
             <Waiting label="Reading swaps…" since={pending.since} />
           </VStack>

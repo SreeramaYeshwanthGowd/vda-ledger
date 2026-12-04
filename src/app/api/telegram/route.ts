@@ -40,7 +40,7 @@ const GROUP_HELLO = [
 
 /**
  * Telegram webhook. Replies at once (Telegram retries slow webhooks) and does the work after the
- * response: the report takes 5–35 seconds, the same pipeline as the website and the blink.
+ * response: the report takes about 5–15 seconds the first time, the same pipeline as the website and the blink.
  */
 export async function POST(req: NextRequest) {
   if (!process.env.TELEGRAM_BOT_TOKEN) return new Response("not configured", { status: 404 });
@@ -103,7 +103,7 @@ async function handle(msg: Message, origin: string) {
     return;
   }
 
-  await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to a minute…`, ...replyTo });
+  await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to about 20 seconds…`, ...replyTo });
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });
 
   const { report, failedMints } = await buildReport([address], fy);

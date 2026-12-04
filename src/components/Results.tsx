@@ -302,7 +302,7 @@ export default function Results({
                 </Heading>
                 <Text type="large" color="secondary">
                   Some tokens came into this wallet without a swap we can see. Counting them at ₹0 cost, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
-                  up market prices to get the real figure; busy wallets take up to a minute.
+                  up market prices to get the real figure, which takes a few more seconds.
                 </Text>
                 <Waiting label="Looking up prices…" since={since} />
               </VStack>

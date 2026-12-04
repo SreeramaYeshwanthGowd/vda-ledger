@@ -76,6 +76,15 @@ const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16); // YYYY-
 
 const PARALLEL_WINDOWS = 8; // well inside the 500 requests/minute limit
 
+/** Runs `fn` over `items`, at most `limit` at a time. */
+export async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 /**
  * Walk a wallet endpoint that allows at most 30 days per request: windows fetched in
  * parallel, cursor pages within each window in order.
@@ -103,14 +112,9 @@ async function walletWindows<T>(path: string, extra: Record<string, string>, fro
   }
 
   const results: T[][] = new Array(windows.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < windows.length) {
-      const i = next++;
-      results[i] = await fetchWindow(windows[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL_WINDOWS, windows.length) }, worker));
+  await pool([...windows.keys()], PARALLEL_WINDOWS, async (i) => {
+    results[i] = await fetchWindow(windows[i]);
+  });
   return results.flat();
 }
 
@@ -177,12 +181,13 @@ export async function tokenUsdOn(mint: string, day: Date): Promise<number | null
   }
 }
 
-/** Token symbols for Solana mints, 30 per request. */
+/** Token symbols for Solana mints, 30 per request, several requests at a time (a busy wallet has hundreds of tokens). */
 export async function tokenSymbols(mints: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const unique = [...new Set(mints)];
-  for (let i = 0; i < unique.length; i += 30) {
-    const batch = unique.slice(i, i + 30);
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += 30) batches.push(unique.slice(i, i + 30));
+  await pool(batches, PARALLEL_WINDOWS, async (batch) => {
     try {
       const res = await cg<Page<{ attributes: { address: string; symbol: string } }>>(
         `/onchain/networks/solana/tokens/multi/${batch.join(",")}`,
@@ -192,7 +197,7 @@ export async function tokenSymbols(mints: string[]): Promise<Map<string, string>
     } catch {
       // Symbols are cosmetic; fall back to shortened addresses.
     }
-  }
+  });
   return out;
 }
 
