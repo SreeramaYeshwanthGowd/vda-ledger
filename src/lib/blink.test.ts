@@ -126,6 +126,23 @@ describe("the cards", () => {
     expect(icon.searchParams.get("sig")).toBeTruthy();
   });
 
+  it("says when the trader lost money overall and still owes, and never says 'still due' when nothing is", async () => {
+    // USDC bought earlier at ₹80, so spending it is neither gain nor loss. BONK gains ₹12,000; JUP loses ₹72,000.
+    const usdc = [{ mint: "USDC", inrPerToken: 80 }];
+    const buyBonk: Swap = { id: "1", txHash: "1", time: "2026-05-01T10:00:00Z", wallet: "W", sold: leg("USDC", 100, 1), bought: leg("BONK", 1000, 0.1) };
+    const buyJup: Swap = { id: "2", txHash: "2", time: "2026-05-02T10:00:00Z", wallet: "W", sold: leg("USDC", 1000, 1), bought: leg("JUP", 1000, 1) };
+    const sellBonk: Swap = { id: "3", txHash: "3", time: "2026-06-01T10:00:00Z", wallet: "W", sold: leg("BONK", 1000, 0.25), bought: leg("USDC", 250, 1) };
+    const sellJup: Swap = { id: "4", txHash: "4", time: "2026-06-02T10:00:00Z", wallet: "W", sold: leg("JUP", 1000, 0.1), bought: leg("USDC", 100, 1) };
+
+    const mixed = await resultAction(ORIGIN, FY, { report: computeReport([buyBonk, buyJup, sellBonk, sellJup], rates, FY, usdc), estimated: false, failedMints: 0 });
+    expect(mixed.title).toBe(`You owe about ₹3,744 for FY ${FY}`);
+    expect(mixed.description).toContain("Overall these swaps lost ₹60,000, and the tax is still due");
+
+    const onlyLoss = await resultAction(ORIGIN, FY, { report: computeReport([buyJup, sellJup], rates, FY, usdc), estimated: false, failedMints: 0 });
+    expect(onlyLoss.title).toBe(`No tax due on your swaps in FY ${FY}`);
+    expect(onlyLoss.description).not.toMatch(/still due|lost/);
+  });
+
   it("the still-working card has no figure at all, and offers Check again and the full report", async () => {
     const card = await workingAction(ORIGIN, FY);
     expect(`${card.title} ${card.description}`).not.toMatch(/₹|\d{2,}/);

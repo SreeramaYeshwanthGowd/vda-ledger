@@ -1,7 +1,7 @@
 import { cardUrl, type Action } from "./actions";
 import { CREDIT_TEXT } from "./credit";
 import { inr, qty } from "./format";
-import type { TaxReport } from "./tax";
+import { taxParts, type TaxReport } from "./tax";
 
 // The blink's answer, kept apart from the route so its rules can be tested: a press never waits longer
 // than BUDGET_MS, and a card shows a figure only once the full report behind it is ready.
@@ -60,7 +60,7 @@ export async function resultAction(origin: string, fy: string, { report, estimat
       links: { actions: [open] },
     };
   }
-  const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
+  const estimatedTax = taxParts(t).estimated; // the same rupees as the website's "from estimated purchase prices"
   return {
     type: "action",
     icon: await cardUrl(origin, { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear }),
@@ -69,7 +69,11 @@ export async function resultAction(origin: string, fy: string, { report, estimat
       t.totalTaxInr > 0
         ? `30% of ${inr(t.incomeInr)} in taxable gains from ${qty(report.swapsInYear)} swaps, plus a 4% cess.`
         : `None of your ${qty(report.swapsInYear)} swaps made a gain. They still go in your return, with income of ₹0.`,
-      t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law doesn't allow that.` : "",
+      t.totalTaxInr > 0 && t.ignoredLossInr < 0
+        ? t.incomeInr + t.ignoredLossInr < 0
+          ? `Overall these swaps lost ${inr(-(t.incomeInr + t.ignoredLossInr))}, and the tax is still due: Indian law taxes each gain on its own.`
+          : `${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law doesn't allow that.`
+        : "",
       estimated && estimatedTax >= 1 ? `${inr(estimatedTax)} of it uses estimated purchase prices; type in what you really paid on the website.` : "",
       failedMints > 0
         ? `Prices for ${failedMints} token${failedMints === 1 ? "" : "s"} couldn't be loaded just now, so they count at ₹0 cost and the figure may be high. Check again in a minute.`

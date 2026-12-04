@@ -40,7 +40,8 @@ const GROUP_HELLO = [
 
 /**
  * Telegram webhook. Replies at once (Telegram retries slow webhooks) and does the work after the
- * response: the report takes about 5–15 seconds the first time, the same pipeline as the website and the blink.
+ * response: the report takes 5–15 seconds the first time (up to ~30 for thousands of swaps), the same pipeline as the
+ * website and the blink.
  */
 export async function POST(req: NextRequest) {
   if (!process.env.TELEGRAM_BOT_TOKEN) return new Response("not configured", { status: 404 });
@@ -106,7 +107,11 @@ async function handle(msg: Message, origin: string) {
     return;
   }
 
-  await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to about 20 seconds…`, ...replyTo });
+  await tg("sendMessage", {
+    chat_id: chatId,
+    text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. That usually takes 5 to 15 seconds, up to about 30 for a wallet with thousands of swaps…`,
+    ...replyTo,
+  });
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });
 
   const { report, failedMints } = await buildReport([address], fy);
@@ -131,7 +136,11 @@ async function handle(msg: Message, origin: string) {
   const lines = [
     t.totalTaxInr > 0 ? `<b>You owe about ${inr(t.totalTaxInr)}</b> for FY ${fy}` : `<b>No tax due</b> on your swaps in FY ${fy}`,
     t.totalTaxInr > 0 ? `30% of ${inr(t.incomeInr)} in taxable gains from ${qty(report.swapsInYear)} swaps, plus a 4% cess.` : `None of your ${qty(report.swapsInYear)} swaps made a gain.`,
-    t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it under Indian law.` : "",
+    t.totalTaxInr > 0 && t.ignoredLossInr < 0
+      ? t.incomeInr + t.ignoredLossInr < 0
+        ? `Overall these swaps lost ${inr(-(t.incomeInr + t.ignoredLossInr))}, and the tax is still due: Indian law taxes each gain on its own.`
+        : `${inr(-t.ignoredLossInr)} of losses can't lower it under Indian law.`
+      : "",
     t.incomeFromEstimatedCostInr > 0 ? "Some purchase prices are market estimates; type in what you really paid on the website." : "",
     failedMints > 0 ? `Prices for ${failedMints} token(s) couldn't be loaded just now, so the figure may be high.` : "",
   ].filter(Boolean);
