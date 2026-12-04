@@ -27,15 +27,13 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
             </Link>
           }
           endContent={
-            // On a phone the four links pushed into the logo; the two kept are the ones a visitor needs.
+            // On a phone more links pushed into the logo; the two kept are the ones a visitor needs.
+            // Usage (/stats) is in the footer.
             <HStack gap={1}>
               <span className="hidden sm:contents">
                 <Button variant="ghost" size="sm" label="How it works" href="/#how" />
               </span>
               <Button variant="ghost" size="sm" label="Blink" href="/blink" />
-              <span className="hidden sm:contents">
-                <Button variant="ghost" size="sm" label="Usage" href="/stats" />
-              </span>
               <Button variant="ghost" size="sm" label="Verify a report" href="/verify" />
             </HStack>
           }
@@ -52,7 +50,9 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
             </Link>
             . Not tax advice: check your return with a chartered accountant.
           </Text>
-          <Text type="supporting" color="secondary">Built for the Long Tail hackathon on Solana.</Text>
+          <Text type="supporting" color="secondary">
+            Built for the Long Tail hackathon on Solana · <Link href="/stats">Usage</Link>
+          </Text>
         </VStack>
       </VStack>
     </AppShell>

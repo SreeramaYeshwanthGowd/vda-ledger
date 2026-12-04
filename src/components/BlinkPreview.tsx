@@ -86,6 +86,12 @@ export default function BlinkPreview() {
             ))}
             <Button variant="secondary" size="sm" label="Use a sample wallet" onClick={() => setAccount(SAMPLE)} />
           </HStack>
+          {wallets.length === 0 && (
+            <Text type="supporting" color="secondary">
+              No wallet extension in this browser, so there&apos;s nothing to connect: paste an address below or use the sample wallet. In a wallet app, the blink
+              connects for you.
+            </Text>
+          )}
           <TextInput label="Wallet address" isLabelHidden value={account} onChange={setAccount} placeholder="Or paste a Solana address" hasClear hasSpellCheck={false} />
         </VStack>
       </Card>

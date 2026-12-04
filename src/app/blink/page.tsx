@@ -20,7 +20,8 @@ export default function BlinkPage() {
                 vda-ledger.vercel.app/tax
               </Text>{" "}
               and anyone can check their tax without leaving the post or chat. Wallets and apps that support Solana &ldquo;blinks&rdquo; (links that show buttons) draw it as
-              the card below: connect, pick the year, and the card turns into your tax. Nothing is signed and no SOL is needed. Try it here.
+              the card below: connect, pick the year, and the card turns into your tax. Nothing is signed and no SOL is needed. Try it here, with your wallet, any
+              address or a sample wallet.
             </Text>
             <Text type="supporting" color="secondary">
               For developers: this page draws the card from{" "}

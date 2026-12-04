@@ -14,7 +14,7 @@ const STEPS = [
   {
     n: "1",
     title: "Read every swap",
-    body: "Coingecko records every trade your wallet made in Solana apps like Jupiter, Raydium or Pump, with the dollar price of both tokens at that second. We read up to four years of them.",
+    body: "Coingecko records every trade your wallet made in Solana apps like Jupiter, Raydium or Pump, with the dollar price of both tokens at that second. We read the year you pick and, to find what you paid, the year before it (up to three years back if you ask).",
   },
   {
     n: "2",
