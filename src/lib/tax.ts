@@ -273,6 +273,20 @@ function lowestBetween(series: RateSeries, from: number, to: number): [number, n
   return series.length ? [to, rateAt(series, to)] : null; // no daily point inside: the price on the sale day
 }
 
+/**
+ * ₹ per token for a token with no purchase in the history, if it were sold at `atMs`: the same rule computeReport
+ * applies to such a sale (a price the user typed, else with estimates the lowest market price between the wallet's
+ * first activity and then). Null when there's nothing to go on, so it counts at ₹0, the strictest reading.
+ */
+export function untracedCostAt(mint: string, manualCosts: ManualCost[], estimates: Estimates | undefined, atMs: number): number | null {
+  const m = manualCosts.find((c) => c.mint === mint);
+  if (m) return m.inrPerToken;
+  const series = estimates?.series[mint];
+  if (!estimates || !series?.length) return null;
+  const low = lowestBetween(series, Math.min(Date.parse(estimates.firstActivity), atMs), atMs);
+  return low ? low[1] : null;
+}
+
 export function computeReport(
   swaps: Swap[],
   rates: RateSeries,

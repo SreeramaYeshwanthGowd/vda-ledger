@@ -33,6 +33,8 @@ export interface HoldingValue {
   incomeInr: number;
   /** part of `amount` with no purchase we can see, counted at ₹0 */
   unknownCostAmount: number;
+  /** part of `amount` with no purchase we can see, costed as the report costs such a sale (typed price or estimate) */
+  estimatedAmount: number;
 }
 
 /** One line of the list under the totals. The lines add up exactly to the totals, tax included. */
@@ -89,6 +91,8 @@ export function ifSoldToday(
   usdPrices: Record<string, number>,
   usdInr: number,
   symbols: Record<string, string> = {},
+  /** ₹ per token for what's held beyond every visible purchase (see untracedCostAt in tax.ts); null or absent: ₹0 */
+  untracedCost?: (mint: string) => number | null,
 ): IfSoldToday {
   const lotsByMint = new Map<string, OpenLot[]>();
   for (const l of openLots) lotsByMint.set(l.mint, [...(lotsByMint.get(l.mint) ?? []), l]);
@@ -112,11 +116,15 @@ export function ifSoldToday(
       incomeInr += Math.max(0, take * inrPerToken - cost);
       remaining -= take;
     }
-    // Held but never bought in a swap we can see (e.g. sent in from an exchange): counted as free.
-    const unknownCostAmount = remaining > 0 ? remaining : 0;
-    incomeInr += unknownCostAmount * inrPerToken;
+    // Held beyond every purchase we can see (sent in from an exchange, say): costed the way the report costs a sale
+    // of it (the price the user typed, or the market estimate), and at ₹0 only when there's nothing to go on.
+    const perToken = remaining > 0 ? (untracedCost?.(b.mint) ?? 0) : 0;
+    const estimatedAmount = remaining > 0 && perToken > 0 ? remaining : 0;
+    const unknownCostAmount = remaining > 0 && !(perToken > 0) ? remaining : 0;
+    costInr += estimatedAmount * perToken;
+    incomeInr += Math.max(0, estimatedAmount * (inrPerToken - perToken)) + unknownCostAmount * inrPerToken;
     const symbol = symbols[b.mint] ?? lotsByMint.get(b.mint)?.[0]?.symbol ?? `${b.mint.slice(0, 4)}…`;
-    holdings.push({ mint: b.mint, symbol, amount: b.amount, valueInr: round(valueInr), costInr: round(costInr), incomeInr: round(incomeInr), unknownCostAmount });
+    holdings.push({ mint: b.mint, symbol, amount: b.amount, valueInr: round(valueInr), costInr: round(costInr), incomeInr: round(incomeInr), unknownCostAmount, estimatedAmount });
   }
   holdings.sort((a, b) => b.incomeInr - a.incomeInr || b.valueInr - a.valueInr);
 

@@ -57,6 +57,8 @@ interface Props {
   cardTaxInr: number | null;
   /** what the wallets hold now, at today's prices (current year only; null until loaded) */
   holdings: HoldingsData | null;
+  /** ₹ per token for a held token with no visible purchase, sold at the given time, as the report would cost it */
+  untracedCost: (mint: string, atMs: number) => number | null;
   usdInrNow: number;
   /** each wallet in the report: has it signed, and which connected extension can sign for it */
   signStatus: { address: string; signed: boolean; walletName?: string }[];
@@ -156,6 +158,8 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
         )}
         <Text type="supporting" color="secondary">
           Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
+          {result.holdings.some((h) => h.estimatedAmount > 0) &&
+            " Where we can't see a purchase, it's costed as in your answer above: at the price you typed, or the market estimate."}
           {data.unpricedCount > 0 && ` ${qty(data.unpricedCount)} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
         </Text>
         <Attribution />
@@ -275,6 +279,7 @@ export default function Results({
   strictTaxInr,
   cardTaxInr,
   holdings,
+  untracedCost,
   usdInrNow,
   signStatus,
   onSign,
@@ -321,10 +326,11 @@ export default function Results({
   const [showAllUnknown, setShowAllUnknown] = useState(false);
   const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
 
-  const soldToday = useMemo(
-    () => (holdings && isCurrentYear ? ifSoldToday(report.openLots, holdings.balances, holdings.usdPrices, usdInrNow, holdings.symbols) : null),
-    [holdings, isCurrentYear, report.openLots, usdInrNow],
-  );
+  const soldToday = useMemo(() => {
+    if (!holdings || !isCurrentYear) return null;
+    const at = Date.parse(holdings.pricedAt);
+    return ifSoldToday(report.openLots, holdings.balances, holdings.usdPrices, usdInrNow, holdings.symbols, (mint) => untracedCost(mint, at));
+  }, [holdings, isCurrentYear, report.openLots, usdInrNow, untracedCost]);
 
   const [showAllTokens, setShowAllTokens] = useState(false);
   const fullTree = useMemo(() => buildTree(report), [report]);

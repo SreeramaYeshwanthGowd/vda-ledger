@@ -16,7 +16,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
-import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type IncomeHead, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, untracedCostAt, type Estimates, type IncomeHead, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
 import { fyOptions, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
@@ -98,6 +98,12 @@ export default function ReportApp() {
   );
   // The strictest figure: every token with no known purchase counted as free. An upper bound.
   const strictReport = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
+  // A token held now with no purchase we can see is costed the way the report costs a sale of it: the typed price, the
+  // market estimate (when estimates are on), else ₹0.
+  const untracedCost = useMemo(
+    () => (mint: string, atMs: number) => untracedCostAt(mint, manualCosts, useEstimates ? (estimates ?? undefined) : undefined, atMs),
+    [manualCosts, estimates, useEstimates],
+  );
   // What a shared card shows: the server works it out from market data alone (estimates, nothing typed here).
   const cardReport = useMemo(() => (data && estimates ? computeReport(data.swaps, data.rates, data.fy, [], estimates) : null), [data, estimates]);
   // The year before, if the history already read shows swaps in it: offered when this year has none.
@@ -490,6 +496,7 @@ export default function ReportApp() {
             strictTaxInr={strictReport?.totals.totalTaxInr ?? 0}
             cardTaxInr={cardReport?.totals.totalTaxInr ?? null}
             holdings={holdings?.forReport === data.generatedAt ? holdings.data : null}
+            untracedCost={untracedCost}
             usdInrNow={rateAt(data.rates, Date.now())}
             signStatus={signStatus}
             onSign={(a) => void onSign(a)}

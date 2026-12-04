@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { apportion, ifSoldToday } from "./holdings";
-import { computeReport, type OpenLot, type RateSeries, type Swap } from "./tax";
+import { computeReport, untracedCostAt, type Estimates, type OpenLot, type RateSeries, type Swap } from "./tax";
 
 const lot = (mint: string, amount: number, inrPerToken: number, acquiredOn = "2026-05-01"): OpenLot => ({ mint, symbol: mint, amount, inrPerToken, acquiredOn, source: "fifo" });
 
@@ -21,6 +21,21 @@ describe("ifSoldToday", () => {
     expect(r.incomeInr).toBe(2500);
     expect(r.incomeFromUnknownCostInr).toBe(2000);
     expect(r.holdings[0].unknownCostAmount).toBe(20);
+  });
+
+  it("costs what's held beyond any visible purchase the way the report costs a sale of it", () => {
+    // 10 JUP bought at ₹50 in a swap; 30 held. The other 20 have no visible purchase: ₹60 each by the report's rule.
+    const r = ifSoldToday([lot("JUP", 10, 50)], [{ mint: "JUP", amount: 30 }], { JUP: 1 }, 100, {}, () => 60);
+    // 10 at ₹50 against ₹100 = +500; 20 at ₹60 against ₹100 = +800
+    expect(r.incomeInr).toBe(1300);
+    expect(r.incomeFromUnknownCostInr).toBe(0);
+    expect(r.holdings[0]).toMatchObject({ costInr: 500 + 1200, unknownCostAmount: 0, estimatedAmount: 20 });
+  });
+
+  it("still counts at ₹0 what has no price to go on", () => {
+    const r = ifSoldToday([], [{ mint: "X", amount: 2 }], { X: 1 }, 100, {}, () => null);
+    expect(r.incomeFromUnknownCostInr).toBe(200);
+    expect(r.holdings[0]).toMatchObject({ unknownCostAmount: 2, estimatedAmount: 0 });
   });
 
   it("only uses the purchases needed for what is still held", () => {
@@ -62,6 +77,44 @@ describe("ifSoldToday", () => {
       [null, 2, true, 75],
     ]);
     expect(r.lines[0].extraTaxInr + r.lines[1].extraTaxInr).toBe(r.extraTaxInr);
+  });
+});
+
+describe("untracedCostAt", () => {
+  const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const estimates: Estimates = {
+    lots: [],
+    series: {
+      SOL: [
+        [day("2026-04-10"), 9000],
+        [day("2026-05-10"), 7000],
+        [day("2026-06-10"), 8000],
+      ],
+    },
+    firstActivity: "2026-04-01T00:00:00Z",
+  };
+
+  it("uses a typed price, else the lowest market price since the wallet's first activity, else nothing", () => {
+    expect(untracedCostAt("SOL", [], estimates, day("2026-07-01"))).toBe(7000);
+    expect(untracedCostAt("SOL", [{ mint: "SOL", inrPerToken: 9500, kind: "user" }], estimates, day("2026-07-01"))).toBe(9500);
+    expect(untracedCostAt("SOL", [], undefined, day("2026-07-01"))).toBeNull(); // estimates off: ₹0
+    expect(untracedCostAt("BONK", [], estimates, day("2026-07-01"))).toBeNull(); // no market price
+  });
+
+  it("gives what the report charges for selling such a token", () => {
+    // 1 SOL sold on 1 Jul with no purchase in the history.
+    const sale: Swap = {
+      id: "s",
+      txHash: "s",
+      time: "2026-07-01T00:00:00Z",
+      wallet: "W",
+      sold: { mint: "SOL", symbol: "SOL", amount: 1, usdPrice: 100 },
+      bought: { mint: "USDC", symbol: "USDC", amount: 100, usdPrice: 1 },
+    };
+    const report = computeReport([sale], [[day("2026-04-01"), 90]], "2026-27", [], estimates);
+    const row = report.rows.find((r) => r.mint === "SOL");
+    expect(row?.costInr).toBe(7000);
+    expect(untracedCostAt("SOL", [], estimates, Date.parse(sale.time))).toBe(row?.costInr);
   });
 });
 
