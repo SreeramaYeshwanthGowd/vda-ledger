@@ -19,6 +19,7 @@ import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
+import { CREDIT_URL } from "@/lib/credit";
 import type { CostEntry } from "./ReportApp";
 
 interface Props {
@@ -61,9 +62,9 @@ function download(name: string, text: string, type: string) {
 
 const Attribution = () => (
   <Text type="supporting" color="secondary">
-    Data by{" "}
-    <Link href="https://www.coingecko.com/en/api" isExternalLink>
-      Coingecko API
+    Data provided by{" "}
+    <Link href={CREDIT_URL} isExternalLink>
+      Coingecko
     </Link>
   </Text>
 );

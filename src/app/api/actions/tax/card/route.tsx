@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
 import { ImageResponse } from "next/og";
-import { inr, shortAddr } from "@/lib/format";
+import { inr, qty, shortAddr } from "@/lib/format";
 import { cardIsSigned } from "@/lib/actions";
+import { CREDIT_TEXT } from "@/lib/credit";
 
 const num = (v: string | null) => (v && /^\d{1,13}$/.test(v) ? Number(v) : null);
 
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
             <div style={{ fontSize: tax! > 0 ? (wide ? 110 : 84) : 60, fontWeight: 700, lineHeight: 1.05 }}>{tax! > 0 ? inr(tax!) : swaps ? "No tax due" : "No swaps found"}</div>
             {swaps! > 0 && (
               <div style={{ fontSize: 28, color: "#b8b0a4" }}>
-                {tax! > 0 ? `30% of ${inr(gains!)} in gains, plus 4%, from ${swaps} swaps` : `${swaps} swaps, none at a gain`}
+                {tax! > 0 ? `30% of ${inr(gains!)} in gains, plus 4%, from ${qty(swaps!)} swaps` : `${qty(swaps!)} swaps, none at a gain`}
               </div>
             )}
           </div>
@@ -47,9 +48,13 @@ export async function GET(req: NextRequest) {
             <div style={{ fontSize: 28, color: "#b8b0a4" }}>Every swap priced in rupees. India&apos;s 30% rule. Ready for your ITR.</div>
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, color: "#8a8278" }}>
-          <div>{wallet ? `Solana wallet ${shortAddr(wallet)} · vda-ledger.vercel.app` : "vda-ledger.vercel.app"}</div>
-          <div>Not tax advice</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 22, color: "#8a8278" }}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <div>{wallet ? `Solana wallet ${shortAddr(wallet)} · vda-ledger.vercel.app` : "vda-ledger.vercel.app"}</div>
+            <div>Not tax advice</div>
+          </div>
+          {/* The numbers come from Coingecko data, so the card credits it wherever it travels. */}
+          {result && <div>{CREDIT_TEXT}</div>}
         </div>
       </div>
     ),

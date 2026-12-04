@@ -6,6 +6,8 @@
 // - losses are reported as nil and never offset anything
 // - tax = 30% of total income + 4% cess (no surcharge)
 
+import { CREDIT_TEXT, CREDIT_URL } from "./credit";
+
 export interface SwapLeg {
   mint: string;
   symbol: string;
@@ -512,5 +514,5 @@ export function toScheduleVdaCsv(report: TaxReport): string {
       .map(esc)
       .join(","),
   );
-  return [head.join(","), ...lines, "", "Price and trade data by Coingecko API (https://www.coingecko.com/en/api)"].join("\n");
+  return [head.join(","), ...lines, "", `${CREDIT_TEXT} (${CREDIT_URL})`].join("\n");
 }

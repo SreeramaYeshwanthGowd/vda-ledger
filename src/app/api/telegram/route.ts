@@ -1,5 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { cardUrl, signedQuery } from "@/lib/actions";
+import { CREDIT_TEXT, CREDIT_URL } from "@/lib/credit";
 import { inr, qty, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
@@ -10,6 +11,8 @@ import { readStats, recordReport } from "@/lib/stats";
 export const maxDuration = 60;
 
 const BOT_LINK = `https://t.me/${BOT_USERNAME}`;
+// Coingecko's attribution line, linked, under every number the bot sends.
+const CREDIT_HTML = `<a href="${esc(CREDIT_URL)}">${esc(CREDIT_TEXT)}</a>`;
 
 // Buttons that let one user bring the next: forward the bot to a friend, or add it to a group.
 const FRIEND_TEXT = "Every Solana swap is a taxable sale in India. This bot works out your tax from a wallet address, read-only:";
@@ -133,7 +136,7 @@ async function handle(msg: Message, origin: string) {
   await tg("sendPhoto", {
     chat_id: chatId,
     photo: await cardUrl(origin, result),
-    caption: `${lines.join("\n")}\n\n${esc(`Wallet ${shortAddr(address)}. Not tax advice.`)}`,
+    caption: `${lines.join("\n")}\n\n${esc(`Wallet ${shortAddr(address)}. Not tax advice.`)}\n${CREDIT_HTML}`,
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [

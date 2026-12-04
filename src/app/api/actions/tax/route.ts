@@ -2,6 +2,7 @@ import { after, type NextRequest } from "next/server";
 import { recordReport } from "@/lib/stats";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
 import { CoingeckoError } from "@/lib/coingecko";
+import { CREDIT_TEXT } from "@/lib/credit";
 import { fyOptions, inr, qty } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
               failedMints > 0
                 ? `Prices for ${failedMints} token${failedMints === 1 ? "" : "s"} couldn't be loaded just now, so they count as free and the figure may be high. Check again in a minute.`
                 : "",
-              "Not tax advice.",
+              `Not tax advice. ${CREDIT_TEXT}.`,
             ]
               .filter(Boolean)
               .join(" "),

@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
 import { Badge } from "@astryxdesign/core/Badge";
+import { CREDIT_URL } from "@/lib/credit";
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -40,9 +41,9 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
         {children}
         <VStack as="footer" padding={6} gap={1} hAlign="center" className="border-t border-border print:hidden">
           <Text type="supporting" color="secondary" justify="center">
-            Price and trade data by{" "}
-            <Link href="https://www.coingecko.com/en/api" isExternalLink>
-              Coingecko API
+            Data provided by{" "}
+            <Link href={CREDIT_URL} isExternalLink>
+              Coingecko
             </Link>
             . Not tax advice: check your return with a chartered accountant.
           </Text>
