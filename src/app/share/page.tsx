@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Search 
   const r = await read(searchParams);
   if (!r) return {};
   const title = r.tax > 0 ? `About ${inr(r.tax)} in crypto tax for FY ${r.fy}` : `No crypto tax due for FY ${r.fy}`;
-  const description = `Worked out from ${r.swaps} Solana swaps, each priced in rupees at the moment it happened. Check your own wallet on VDA Ledger.`;
+  const description = `Worked out from ${r.swaps} Solana swaps, each priced at the moment it happened, in rupees at that day's rate. Check your own wallet on VDA Ledger.`;
   const image = { url: `/api/actions/tax/card?${r.params}&wide=1`, width: 1200, height: 630 };
   return {
     title: `${title} · VDA Ledger`,

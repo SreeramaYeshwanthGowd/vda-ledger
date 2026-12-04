@@ -22,7 +22,7 @@ const addToGroup = { text: "Add me to a group", url: `${BOT_LINK}?startgroup=tru
 const HELP = [
   "<b>How much tax do you owe on your Solana trades?</b>",
   "",
-  "Send me a Solana wallet address and I'll work out the tax on its swaps for this financial year: every swap priced in rupees at the moment it happened, India's 30% rule, losses not set off.",
+  "Send me a Solana wallet address and I'll work out the tax on its swaps for this financial year: every swap priced at the moment it happened, in rupees at that day's rate, India's 30% rule, losses not set off.",
   "",
   "For another year, add it after the address, e.g. <code>&lt;address&gt; 2025-26</code> (FY25-26 and 2025-2026 work too).",
   "In a group, use <code>/tax &lt;address&gt;</code>.",
