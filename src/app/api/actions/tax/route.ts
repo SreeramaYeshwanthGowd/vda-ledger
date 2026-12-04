@@ -5,7 +5,7 @@ import { CoingeckoError } from "@/lib/coingecko";
 import { fyOptions, inr, qty } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
-import { fyOf } from "@/lib/tax";
+import { fyError, fyOf } from "@/lib/tax";
 
 export const maxDuration = 60;
 
@@ -39,7 +39,8 @@ export const OPTIONS = preflight;
 export async function POST(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const fy = req.nextUrl.searchParams.get("fy") ?? "";
-  if (!/^\d{4}-\d{2}$/.test(fy)) return actionError("Pick a financial year.");
+  const badFy = fyError(fy);
+  if (badFy) return actionError(badFy);
   let account = "";
   try {
     account = String((await req.json()).account ?? "");

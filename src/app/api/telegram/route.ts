@@ -3,7 +3,7 @@ import { cardUrl, signedQuery } from "@/lib/actions";
 import { inr, qty, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
-import { fyOf } from "@/lib/tax";
+import { fyError, fyOf } from "@/lib/tax";
 import { BOT_USERNAME, botId, esc, tg, webhookSecret, type Message, type Update } from "@/lib/telegram";
 import { readStats, recordReport } from "@/lib/stats";
 
@@ -87,13 +87,18 @@ async function handle(msg: Message, origin: string) {
       await tg("sendMessage", { chat_id: chatId, text: HELP, parse_mode: "HTML", reply_markup: { inline_keyboard: [[addToGroup], [shareWithFriend]] }, ...replyTo });
     return;
   }
+  const fy = /\b(\d{4}-\d{2})\b/.exec(text)?.[1] ?? fyOf(new Date());
+  const badFy = fyError(fy);
+  if (badFy) {
+    await tg("sendMessage", { chat_id: chatId, text: badFy, ...replyTo });
+    return;
+  }
   // Limit per person, not per chat, so one busy group doesn't lock everyone out.
   const person = String(msg.from?.id ?? chatId);
   if (overLimit(person, "telegram", 10)) {
     await tg("sendMessage", { chat_id: chatId, text: "That's a lot of checks for one hour. Try again later, or use the website.", ...replyTo });
     return;
   }
-  const fy = /\b(\d{4}-\d{2})\b/.exec(text)?.[1] ?? fyOf(new Date());
 
   await tg("sendMessage", { chat_id: chatId, text: `Reading every swap from ${shortAddr(address)} for FY ${fy}. Busy wallets take up to a minute…`, ...replyTo });
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });

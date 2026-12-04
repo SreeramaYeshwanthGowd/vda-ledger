@@ -4,6 +4,7 @@ import { signedQuery } from "@/lib/actions";
 import { inr, qty } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
+import { fyError } from "@/lib/tax";
 
 export const maxDuration = 60;
 
@@ -16,7 +17,9 @@ export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
   const wallet = p.get("wallet") ?? "";
   const fy = p.get("fy") ?? "";
-  if (!isAddress(wallet) || !/^\d{4}-\d{2}$/.test(fy)) return Response.json({ error: "Bad wallet or year." }, { status: 400 });
+  if (!isAddress(wallet)) return Response.json({ error: "Bad wallet address." }, { status: 400 });
+  const badFy = fyError(fy);
+  if (badFy) return Response.json({ error: badFy }, { status: 400 });
   if (rateLimited(req, "share")) return Response.json({ error: "Too many shares from this network. Try again in an hour." }, { status: 429 });
   try {
     const { report } = await buildReport([wallet], fy);

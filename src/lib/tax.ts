@@ -143,6 +143,18 @@ export function fyOf(d: Date): string {
   return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
 }
 
+/** The first year the 30% rule (s.115BBH, from 1 April 2022) applies to. */
+export const FIRST_VDA_FY = "2022-23";
+
+/** Why a financial year can't be reported on, in words for the user; null if it can. */
+export function fyError(fy: string, now = new Date()): string | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(fy);
+  if (!m || Number(m[2]) !== (Number(m[1]) + 1) % 100) return "Pick a financial year like 2025-26.";
+  if (fy > fyOf(now)) return `Financial year ${fy} hasn't started yet.`;
+  if (fy < FIRST_VDA_FY) return `India's 30% crypto tax starts with FY ${FIRST_VDA_FY}. Pick that year or a later one.`;
+  return null;
+}
+
 /** Calendar date in India for a timestamp: YYYY-MM-DD. */
 export function istDate(iso: string): string {
   return new Date(new Date(iso).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);

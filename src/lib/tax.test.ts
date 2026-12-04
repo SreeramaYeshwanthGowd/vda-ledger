@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceTaxSchedule, computeReport, fyBounds, fyOf, istDate, rateAt, toEfilingCsv, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
+import { advanceTaxSchedule, computeReport, fyBounds, fyError, fyOf, istDate, rateAt, toEfilingCsv, toScheduleVdaCsv, type RateSeries, type Swap } from "./tax";
 
 const USDC = { mint: "USDC", symbol: "USDC" };
 const BONK = { mint: "BONK", symbol: "BONK" };
@@ -29,6 +29,20 @@ describe("financial year helpers", () => {
     expect(fyOf(new Date("2025-03-31T19:00:00Z"))).toBe("2025-26"); // 00:30 IST on 1 Apr
     expect(fyOf(new Date("2025-03-31T18:00:00Z"))).toBe("2024-25"); // 23:30 IST on 31 Mar
     expect(istDate("2025-03-31T19:00:00Z")).toBe("2025-04-01");
+  });
+
+  it("accepts only real, started years under the 30% rule", () => {
+    const now = new Date("2026-12-04T06:00:00Z"); // FY 2026-27
+    expect(fyError("2026-27", now)).toBeNull();
+    expect(fyError("2022-23", now)).toBeNull();
+    expect(fyError("2099-00", now)).toMatch(/hasn't started/); // 2099-00 is a real year shape, just in the future
+    expect(fyError("2027-28", now)).toMatch(/hasn't started/);
+    expect(fyError("2030-31", now)).toMatch(/hasn't started/);
+    expect(fyError("2021-22", now)).toMatch(/starts with FY 2022-23/); // before s.115BBH
+    expect(fyError("2026-28", now)).toMatch(/like 2025-26/); // not a financial year
+    expect(fyError("2026", now)).toMatch(/like 2025-26/);
+    expect(fyError("", now)).toMatch(/like 2025-26/);
+    expect(fyError("2026-27", new Date("2026-03-31T18:00:00Z"))).toMatch(/hasn't started/); // 23:30 IST on 31 Mar 2026
   });
 
   it("looks up the latest rate at or before a time", () => {
