@@ -13,7 +13,6 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { advanceTaxSchedule, fyOf, toEfilingCsv, toScheduleVdaCsv, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
@@ -21,6 +20,7 @@ import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
 import type { CostEntry } from "./ReportApp";
+import Waiting from "./Waiting";
 
 interface Props {
   report: TaxReport;
@@ -31,6 +31,8 @@ interface Props {
   onCost: (mint: string, value: number) => void;
   /** market estimates for missing purchase prices are loading */
   estimating: boolean;
+  /** when this run started (Date.now()), to show how long the wait has been */
+  since: number;
   /** the report shown uses those estimates */
   usingEstimates: boolean;
   canUseEstimates: boolean;
@@ -227,6 +229,7 @@ export default function Results({
   costs,
   onCost,
   estimating,
+  since,
   usingEstimates,
   canUseEstimates,
   onToggleEstimates,
@@ -283,10 +286,7 @@ export default function Results({
                   Some tokens came into this wallet without a swap we can see. Counting them at ₹0 cost, the tax would be at most {inr(t.totalTaxInr)}. We&apos;re looking
                   up market prices to get the real figure; busy wallets take up to a minute.
                 </Text>
-                <HStack gap={2} vAlign="center">
-                  <Spinner size="sm" />
-                  <Text color="secondary">Looking up prices…</Text>
-                </HStack>
+                <Waiting label="Looking up prices…" since={since} />
               </VStack>
             ) : t.totalTaxInr > 0 ? (
               <VStack gap={2}>
@@ -331,7 +331,9 @@ export default function Results({
           </VStack>
         </Card>
 
-        {nextInstalment && t.totalTaxInr > 0 && (
+        {/* While estimates load, the figures below would still count every untraced token at ₹0 and say
+            it had "no price", which isn't known yet. Wait for the real figures. */}
+        {nextInstalment && t.totalTaxInr > 0 && !estimating && (
           <Banner
             status="info"
             title={`Advance tax: next instalment due ${niceDate(nextInstalment.due)}`}
@@ -344,7 +346,7 @@ export default function Results({
 
         {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} />}
 
-        {report.unknownCost.length > 0 && (
+        {report.unknownCost.length > 0 && !estimating && (
           <Banner
             status={stillUnknown > 0 ? "warning" : "info"}
             title={
@@ -421,7 +423,7 @@ export default function Results({
           </Banner>
         )}
 
-        {t.ignoredLossInr < 0 && (
+        {t.ignoredLossInr < 0 && !estimating && (
           <Banner
             status="info"
             title="Why your losses don't lower the bill"

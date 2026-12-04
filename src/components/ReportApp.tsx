@@ -16,14 +16,15 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
-import { computeReport, estimateInputs, fyOf, rateAt, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
-import { fyOptions, shortAddr } from "@/lib/format";
+import { computeReport, estimateInputs, fyBounds, fyOf, istDate, rateAt, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, type Estimates, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
+import { fyOptions, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
 import { SAMPLES } from "@/lib/samples";
 import { proofMessage, sha256Hex, type Proof, type Signer } from "@/lib/proof";
 import Results from "./Results";
 import OpenInWallet from "./OpenInWallet";
+import Waiting from "./Waiting";
 
 interface ApiData {
   fy: string;
@@ -63,6 +64,8 @@ export default function ReportApp() {
   const fy = pickedFy || currentFy;
   const [history, setHistory] = useState("1");
   const [loading, setLoading] = useState(false);
+  // The run in progress: whose swaps, from which day, and since when, so the wait can be explained.
+  const [pending, setPending] = useState<{ wallets: string[]; fromDay: string; since: number } | null>(null);
   const [error, setError] = useState("");
   const [data, setData] = useState<ApiData | null>(null);
   const [costs, setCosts] = useState<Record<string, CostEntry>>({});
@@ -122,6 +125,10 @@ export default function ReportApp() {
   useEffect(() => {
     if (reportId) document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [reportId]);
+  // While a wallet is read, show what's happening where the answer will appear.
+  useEffect(() => {
+    if (loading) document.getElementById("working")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [loading]);
 
   // A link like /?wallet=<address>&fy=2026-27 (the blink's "open the full report") runs the report straight away.
   useEffect(() => {
@@ -143,6 +150,9 @@ export default function ReportApp() {
     const fy = fyOverride || pickedFy || currentFy || fyOf(new Date());
     const wallets = (override ?? addresses).map((a) => a.trim()).filter(Boolean);
     if (!wallets.length) return setError("Connect a wallet or paste a Solana address.");
+    // The server reads from `history` years before the year's start (see loadReportData).
+    const fromMs = fyBounds(fy).start.getTime() - Number(history) * 365 * 86_400_000;
+    setPending({ wallets, fromDay: istDate(new Date(fromMs).toISOString()), since: Date.now() });
     setLoading(true);
     setError("");
     setData(null);
@@ -371,6 +381,21 @@ export default function ReportApp() {
         </Card>
       </Grid>
 
+      {loading && pending && (
+        <Card id="working" padding={6} elevation="low" className="print:hidden">
+          <VStack gap={3}>
+            <Heading level={2}>
+              Reading every swap from {pending.wallets.length === 1 ? shortAddr(pending.wallets[0]) : `your ${pending.wallets.length} wallets`}
+            </Heading>
+            <Text color="secondary" textWrap="pretty">
+              Coingecko lists each swap since {niceDate(pending.fromDay)} with the dollar price of both tokens at that moment, and we turn each one into rupees. Most
+              wallets are done in under 20 seconds. One with thousands of swaps can take up to a minute the first time; after that it&apos;s quick.
+            </Text>
+            <Waiting label="Reading swaps…" since={pending.since} />
+          </VStack>
+        </Card>
+      )}
+
       {data && report && (
         <VStack id="results" gap={8}>
           <Results
@@ -381,6 +406,7 @@ export default function ReportApp() {
             costs={costs}
             onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { inr: v, kind: "user" } }))}
             estimating={estimating}
+            since={pending?.since ?? 0}
             usingEstimates={useEstimates && !!estimates}
             canUseEstimates={!!estimates}
             onToggleEstimates={() => setUseEstimates((u) => !u)}
