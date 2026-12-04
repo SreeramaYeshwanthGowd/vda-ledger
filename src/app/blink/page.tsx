@@ -15,16 +15,19 @@ export default function BlinkPage() {
           <VStack gap={2}>
             <Heading level={1}>Your tax, from a link</Heading>
             <Text type="large" color="secondary">
-              VDA Ledger is also a Solana Action, or blink: share{" "}
+              Share{" "}
               <Text type="large" as="span" weight="semibold">
                 vda-ledger.vercel.app/tax
               </Text>{" "}
-              and blink-aware wallets and apps show it as the card below. Connect, pick the year, and the card turns into your tax. Nothing is signed and no SOL is
-              needed. This page draws the card the same way they do, from{" "}
+              and anyone can check their tax without leaving the post or chat. Wallets and apps that support Solana &ldquo;blinks&rdquo; (links that show buttons) draw it as
+              the card below: connect, pick the year, and the card turns into your tax. Nothing is signed and no SOL is needed. Try it here.
+            </Text>
+            <Text type="supporting" color="secondary">
+              For developers: this page draws the card from{" "}
               <Link href="/api/actions/tax" isExternalLink>
-                the action&apos;s API
-              </Link>
-              .
+                the same Solana Action API
+              </Link>{" "}
+              that wallets read.
             </Text>
           </VStack>
           <BlinkPreview />

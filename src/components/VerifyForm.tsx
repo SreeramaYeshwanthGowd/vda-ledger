@@ -91,7 +91,7 @@ export default function VerifyForm() {
         const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered);
         anchorOk = check.ok;
         const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
-        lines.push(check.ok ? `Recorded on Solana on ${when} (slot ${tx.slot}).` : `On-chain record: ${check.reason}`);
+        lines.push(check.ok ? `Recorded on Solana on ${when}.` : `On-chain record: ${check.reason}`);
       }
     }
     setResult({ ok: sigOk && fileOk && anchorOk, lines, tx: p.anchorTx && anchorOk ? p.anchorTx : undefined });

@@ -369,7 +369,7 @@ export default function Results({
               <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
                 <Tile label="Tax to pay (30% + 4%)" value={inr(t.totalTaxInr)} tone="accent" />
                 <Tile label="Taxable gains" value={inr(t.incomeInr)} note="Sum of every sale that made money" />
-                <Tile label="Value you swapped away" value={inr(t.considerationInr)} note={`Cost ${inr(t.costInr)}`} />
+                <Tile label="Total sale value" value={inr(t.considerationInr)} note={`What you paid: ${inr(t.costInr)}`} />
                 <Tile label="Losses the law ignores" value={inr(-t.ignoredLossInr)} tone={t.ignoredLossInr < 0 ? "warning" : undefined} note="They can't lower your tax" />
               </Grid>
             )}
@@ -433,7 +433,7 @@ export default function Results({
                     <VStack gap={0.5} width={260}>
                       <Text weight="semibold">{u.symbol}</Text>
                       <Text type="supporting" color="secondary">
-                        {qty(u.amount)} sold for {inr(u.considerationInr)}
+                        {qtyShort(u.amount)} sold for {inr(u.considerationInr)}
                       </Text>
                       <Text type="supporting" color="secondary">
                         {c ? "Your price" : u.source === "estimate" ? "Estimated from market prices" : "No price: counted at ₹0 cost"}
@@ -485,10 +485,22 @@ export default function Results({
           <Banner
             status="warning"
             title="Things to check"
-            description={[
-              ...warnings,
-              ...(report.unpriced.length ? [`${report.unpriced.length} swap(s) had no price for either token and were left out; usually dust or spam tokens.`] : []),
-            ].join(" ")}
+            description={
+              <VStack gap={1}>
+                {[
+                  ...warnings,
+                  ...(report.unpriced.length
+                    ? [
+                        `${qty(report.unpriced.length)} ${report.unpriced.length === 1 ? "swap" : "swaps"} had no price for either token and ${report.unpriced.length === 1 ? "was" : "were"} left out; usually dust or spam tokens.`,
+                      ]
+                    : []),
+                ].map((w) => (
+                  <Text key={w} type="supporting">
+                    {w}
+                  </Text>
+                ))}
+              </VStack>
+            }
             collapsible={false}
           />
         )}
@@ -663,7 +675,7 @@ const columns = [
             <Text type="supporting" color="secondary">
               {n.sales} {n.sales === 1 ? "sale" : "sales"}
             </Text>
-            {n.unknownCost && <Badge variant="warning" label="cost?" />}
+            {n.unknownCost && <Badge variant="warning" label="cost unknown" />}
           </HStack>
         </VStack>
       ) : n.level === "sale" ? (
@@ -732,12 +744,12 @@ const columns = [
   },
   {
     key: "txHash",
-    header: "Proof",
-    width: pixel(80),
+    header: "On Solana",
+    width: pixel(90),
     renderCell: (n: TreeNode) =>
       n.level === "sale" && n.txHash ? (
         <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink>
-          Tx
+          Swap
         </Link>
       ) : n.level === "token" ? (
         <Link href={`https://solscan.io/token/${n.mint}`} isExternalLink color="secondary">

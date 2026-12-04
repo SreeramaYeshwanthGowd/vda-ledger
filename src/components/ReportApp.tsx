@@ -289,7 +289,7 @@ export default function ReportApp() {
             moment it happened, work out the tax, and fill in the crypto section of your income-tax return for you.
           </Text>
           <HStack gap={2} wrap="wrap">
-            <Badge variant="neutral" label="Flat 30% tax, plus 4%" />
+            <Badge variant="neutral" label="Flat 30% tax, plus 4% cess" />
             <Badge variant="neutral" label="Oldest coins sold first" />
             <Badge variant="neutral" label="File ready for your return" />
             <Badge variant="neutral" label="Proof the wallet is yours" />
@@ -387,8 +387,9 @@ export default function ReportApp() {
               <Text type="label">2. Financial year</Text>
               {years.length > 0 && (
                 <SegmentedControl label="Financial year" value={fy} onChange={setFy} layout="fill">
+                  {/* Just "2026-27": with "FY " in front, a phone cut every label to "FY 2026-…". */}
                   {years.map((y) => (
-                    <SegmentedControlItem key={y} value={y} label={`FY ${y}`} />
+                    <SegmentedControlItem key={y} value={y} label={y} />
                   ))}
                 </SegmentedControl>
               )}

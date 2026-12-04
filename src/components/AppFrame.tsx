@@ -27,10 +27,15 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
             </Link>
           }
           endContent={
+            // On a phone the four links pushed into the logo; the two kept are the ones a visitor needs.
             <HStack gap={1}>
-              <Button variant="ghost" size="sm" label="How it works" href="/#how" />
+              <span className="hidden sm:contents">
+                <Button variant="ghost" size="sm" label="How it works" href="/#how" />
+              </span>
               <Button variant="ghost" size="sm" label="Blink" href="/blink" />
-              <Button variant="ghost" size="sm" label="Usage" href="/stats" />
+              <span className="hidden sm:contents">
+                <Button variant="ghost" size="sm" label="Usage" href="/stats" />
+              </span>
               <Button variant="ghost" size="sm" label="Verify a report" href="/verify" />
             </HStack>
           }

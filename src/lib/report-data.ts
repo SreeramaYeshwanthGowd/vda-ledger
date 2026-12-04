@@ -71,12 +71,21 @@ export async function loadReportData(wallets: string[], fy: string, historyYears
   });
 
   const warnings: string[] = [];
-  if (stats.onchain)
-    warnings.push(`${stats.onchain} swap(s) had a step missing from the price feed, so what was sold and bought was read from the Solana transaction itself. They're marked "checked on-chain".`);
-  if (unchecked) warnings.push(`${unchecked} swap(s) looked incomplete in the price feed but couldn't be checked on Solana just now. Run the report again to retry.`);
-  if (stats.repriced)
-    warnings.push(`${stats.repriced} swap(s) had prices on the two sides that disagreed by more than 3x; we valued them by the SOL or stablecoin side. They're marked "price checked" in the table.`);
-  if (stats.anomalous) warnings.push(`${stats.anomalous} swap(s) were flagged by Coingecko as having unusual prices. They're marked "unusual price" in the table.`);
+  // "1 swap … It's" / "176 swaps … They're"
+  const n = (count: number) => (count === 1 ? { swaps: "1 swap", were: "was", they: "It's", them: "it" } : { swaps: `${count} swaps`, were: "were", they: "They're", them: "them" });
+  if (stats.onchain) {
+    const w = n(stats.onchain);
+    warnings.push(`${w.swaps} had a step missing from the price feed, so what was sold and bought was read from the Solana transaction itself. ${w.they} marked "checked on-chain".`);
+  }
+  if (unchecked) warnings.push(`${n(unchecked).swaps} looked incomplete in the price feed but couldn't be checked on Solana just now. Run the report again to retry.`);
+  if (stats.repriced) {
+    const w = n(stats.repriced);
+    warnings.push(`${w.swaps} had prices on the two sides that disagreed by more than 3x; we valued ${w.them} by the SOL or stablecoin side. ${w.they} marked "price checked" in the table.`);
+  }
+  if (stats.anomalous) {
+    const w = n(stats.anomalous);
+    warnings.push(`${w.swaps} ${w.were} flagged by Coingecko as having unusual prices. ${w.they} marked "unusual price" in the table.`);
+  }
   // A year still running isn't a warning: the answer's heading already says "up to <date>".
 
   return { fy, wallets, from: from.toISOString(), to: to.toISOString(), swaps, rates, warnings, generatedAt: now.toISOString() };

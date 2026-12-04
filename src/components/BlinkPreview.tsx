@@ -68,7 +68,7 @@ export default function BlinkPreview() {
     <VStack gap={4}>
       <Card padding={5}>
         <VStack gap={3}>
-          <Text type="label">Who&apos;s asking</Text>
+          <Text type="label">Your wallet</Text>
           <HStack gap={2} wrap="wrap">
             {wallets.map((w) => (
               <Button
