@@ -12,6 +12,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { shortAddr } from "@/lib/format";
 import { connect, useSolanaWallets } from "@/lib/wallet";
+import Waiting from "./Waiting";
 
 // A tiny blink client: renders our Solana Action from its API the way a wallet or X would,
 // so it can be tried without a blink-aware extension.
@@ -106,14 +107,8 @@ export default function BlinkPreview() {
                 ))}
               </HStack>
             )}
-            {busy && (
-              <HStack gap={2} vAlign="center">
-                <Spinner size="sm" />
-                <Text type="supporting" color="secondary">
-                  Reading every swap and pricing it in rupees. Busy wallets take up to a minute.
-                </Text>
-              </HStack>
-            )}
+            {/* The action answers within about 15 seconds, with the result or a "still working" card. */}
+            {busy && <Waiting label="Reading every swap and pricing it in rupees…" />}
             {error && <Banner status="error" title={error} collapsible={false} />}
           </VStack>
         </Card>

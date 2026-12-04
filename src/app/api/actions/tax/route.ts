@@ -1,18 +1,24 @@
 import { after, type NextRequest } from "next/server";
 import { recordReport } from "@/lib/stats";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
+import { BUDGET_MS, resultAction, shared, TIMED_OUT, within, workingAction, type Built } from "@/lib/blink";
 import { CoingeckoError } from "@/lib/coingecko";
-import { CREDIT_TEXT } from "@/lib/credit";
-import { fyOptions, inr, qty } from "@/lib/format";
+import { fyOptions } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyError, fyOf } from "@/lib/tax";
 
+// The report can keep running after a "still working" answer (see below), up to Vercel's limit.
 export const maxDuration = 60;
+
+// Reports being worked out on this instance, by wallet and year, so pressing again joins the run.
+const runs = new Map<string, Promise<Built>>();
 
 /**
  * The blink. GET shows the card; POST { account } works out that wallet's tax for the year in
- * `?fy=` and answers with the result as the next card, with a button to the full report.
+ * `?fy=` and answers with the result as the next card, with a button to the full report. If the
+ * report takes longer than BUDGET_MS (a busy wallet's first look), the answer is a card that says
+ * so, with "Check again"; the work carries on, and the next press picks up the same run.
  * Nothing is signed and no SOL is needed.
  */
 export async function GET(req: NextRequest) {
@@ -50,42 +56,15 @@ export async function POST(req: NextRequest) {
   if (rateLimited(req, "blink")) return actionError("Too many checks from this network. Try again in an hour.", 429);
 
   try {
-    const { report, estimated, failedMints } = await buildReport([account], fy);
+    const work = shared(runs, `${account}:${fy}`, () => buildReport([account], fy));
+    const built = await within(work, BUDGET_MS);
+    if (built === TIMED_OUT) {
+      // Keep this instance working until the report is done, so "Check again" finds it ready or nearly.
+      after(() => work.then(() => undefined, () => undefined));
+      return actionJson({ type: "post", links: { next: { type: "inline", action: await workingAction(origin, fy) } } });
+    }
     after(() => recordReport("blink", [account]));
-    const t = report.totals;
-    const open = { type: "external-link" as const, label: "See every swap and download for ITR", href: `/api/actions/tax/open?fy=${fy}` };
-    const estimatedTax = t.incomeFromEstimatedCostInr * 0.3 * 1.04;
-    const next: Action =
-      report.swapsInYear === 0
-        ? {
-            type: "action",
-            icon: await cardUrl(origin, { fy, taxInr: 0, gainsInr: 0, swaps: 0 }),
-            title: `No swaps found in FY ${fy}`,
-            description: "We found no trades from this wallet in Solana apps this year, so there's nothing to report. Using another wallet too? Add it on the website.",
-            label: "Open VDA Ledger",
-            links: { actions: [open] },
-          }
-        : {
-            type: "action",
-            icon: await cardUrl(origin, { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear }),
-            title: t.totalTaxInr > 0 ? `You owe about ${inr(t.totalTaxInr)} for FY ${fy}` : `No tax due on your swaps in FY ${fy}`,
-            description: [
-              t.totalTaxInr > 0
-                ? `30% of ${inr(t.incomeInr)} in taxable gains from ${qty(report.swapsInYear)} swaps, plus a 4% cess.`
-                : `None of your ${qty(report.swapsInYear)} swaps made a gain. They still go in your return, with income of ₹0.`,
-              t.ignoredLossInr < 0 ? `${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law doesn't allow that.` : "",
-              estimated && estimatedTax >= 1 ? `${inr(estimatedTax)} of it uses estimated purchase prices; type in what you really paid on the website.` : "",
-              failedMints > 0
-                ? `Prices for ${failedMints} token${failedMints === 1 ? "" : "s"} couldn't be loaded just now, so they count at ₹0 cost and the figure may be high. Check again in a minute.`
-                : "",
-              `Not tax advice. ${CREDIT_TEXT}.`,
-            ]
-              .filter(Boolean)
-              .join(" "),
-            label: "Open the full report",
-            links: { actions: [open] },
-          };
-    return actionJson({ type: "post", links: { next: { type: "inline", action: next } } });
+    return actionJson({ type: "post", links: { next: { type: "inline", action: await resultAction(origin, fy, built) } } });
   } catch (e) {
     console.error(e);
     const busy = e instanceof CoingeckoError && e.status === 429;
