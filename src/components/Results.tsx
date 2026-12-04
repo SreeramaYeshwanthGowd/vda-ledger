@@ -309,6 +309,13 @@ export default function Results({
   // Only a sample wallet's owner could sign for it, so point at a real signed report instead.
   const isSample = wallets.every((w) => SAMPLE_WALLETS.has(w));
 
+  // A price box takes its value on Enter or when it loses focus; Apply makes that a visible step. Pressing it already
+  // moves focus off the box, and this covers a box that keeps focus. A keyboard user on the button keeps their place.
+  const applyTyped = () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement) el.blur();
+  };
+
   const [showAllUnknown, setShowAllUnknown] = useState(false);
   const unknownShown = showAllUnknown ? needsPrice : needsPrice.slice(0, 5);
 
@@ -455,7 +462,7 @@ export default function Results({
                 ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
                 : "",
               stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-              "Know what you really paid? Type it in per token; everything updates when you press Enter or tap outside the box.",
+              "Know what you really paid? Type it in per token and press Apply (or Enter): everything updates.",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -499,6 +506,7 @@ export default function Results({
                         formatValue={(v) => (v >= 1 ? v.toFixed(2) : v.toPrecision(4))}
                       />
                     </VStack>
+                    <Button variant="secondary" label="Apply" aria-label={`Apply the price for ${u.symbol}`} onClick={applyTyped} />
                     {/* The ITR wants a purchase date too; without one that cell stays blank rather than guessed. */}
                     {c && c.inr > 0 && (
                       <DateInput

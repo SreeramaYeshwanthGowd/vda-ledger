@@ -198,7 +198,7 @@ flowchart LR
 | Report pipeline | `src/lib/report-data.ts` |
 | Usage page | `/stats`, `src/lib/stats.ts` |
 
-The tax engine runs in the browser on purpose, so when you type a purchase price (and press Enter or leave the box) everything recalculates at once, without another API call.
+The tax engine runs in the browser on purpose, so when you type a purchase price (and press Apply or Enter) everything recalculates at once, without another API call.
 
 ```
 src/lib/tax.ts         the tax engine: FIFO, INR, 30% + cess, CSV exports
