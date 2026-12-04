@@ -1,5 +1,4 @@
 import "server-only";
-import bs58 from "bs58";
 import { coinInrSeries, tokenSymbols, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn } from "./coingecko";
 import type { HoldingsData } from "./holdings";
 import { walletBalances } from "./solana-rpc";
@@ -13,13 +12,7 @@ import { computeReport, estimateInputs, fyBounds, rateAt, withoutSwapTransfers, 
 export const MAX_WALLETS = 3;
 const DAY_MS = 86_400_000;
 
-export function isAddress(a: string): boolean {
-  try {
-    return bs58.decode(a).length === 32; // a Solana address is 32 bytes in base58
-  } catch {
-    return false;
-  }
-}
+export { isAddress } from "./address";
 
 export interface ReportData {
   fy: string;

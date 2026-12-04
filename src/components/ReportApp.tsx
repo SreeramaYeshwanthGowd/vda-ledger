@@ -20,6 +20,7 @@ import { computeReport, estimateInputs, fyBounds, fyOf, istDate, rateAt, without
 import { fyOptions, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
+import { addressProblem } from "@/lib/address";
 import { SAMPLES } from "@/lib/samples";
 import { proofMessage, sha256Hex, type Proof, type Signer } from "@/lib/proof";
 import Results from "./Results";
@@ -60,6 +61,8 @@ export default function ReportApp() {
   // switching to it in the extension and connecting again.
   const [connected, setConnected] = useState<Connected[]>([]);
   const [addresses, setAddresses] = useState<string[]>([""]);
+  // What's wrong with each address box, shown on the box itself ("" or missing: nothing).
+  const [fieldErrors, setFieldErrors] = useState<Record<number, string>>({});
   const [pickedFy, setFy] = useState("");
   const fy = pickedFy || currentFy;
   const [history, setHistory] = useState("1");
@@ -148,13 +151,21 @@ export default function ReportApp() {
 
   async function run(override?: string[], fyOverride?: string) {
     const fy = fyOverride || pickedFy || currentFy || fyOf(new Date());
-    const wallets = (override ?? addresses).map((a) => a.trim()).filter(Boolean);
-    if (!wallets.length) return setError("Connect a wallet or paste a Solana address.");
+    const typed = override ?? addresses;
+    const wallets = typed.map((a) => a.trim()).filter(Boolean);
+    // Catch address mistakes on the box itself, before anything is fetched. Empty extra boxes are ignored.
+    const problems: Record<number, string> = {};
+    typed.forEach((a, i) => {
+      const problem = a.trim() || (i === 0 && !wallets.length) ? addressProblem(a) : null;
+      if (problem) problems[i] = problem;
+    });
+    setFieldErrors(problems);
+    setError("");
+    if (Object.keys(problems).length) return;
     // The server reads from `history` years before the year's start (see loadReportData).
     const fromMs = fyBounds(fy).start.getTime() - Number(history) * 365 * 86_400_000;
     setPending({ wallets, fromDay: istDate(new Date(fromMs).toISOString()), since: Date.now() });
     setLoading(true);
-    setError("");
     setData(null);
     setCosts({});
     setEstimates(null);
@@ -211,7 +222,9 @@ export default function ReportApp() {
             : cur,
         );
     } catch (e) {
-      setError(`Couldn't estimate missing purchase prices: ${e instanceof Error ? e.message : "unknown error"}. Tokens with no known purchase count at ₹0 cost.`);
+      setError(
+        `Couldn't look up market prices for the tokens with no purchase we can see, so for now they count at ₹0 cost and the tax may show too high. ${e instanceof Error ? e.message : ""}`.trim(),
+      );
     } finally {
       setEstimating(false);
     }
@@ -313,7 +326,11 @@ export default function ReportApp() {
                   isLabelHidden={i === 0}
                   description={i === 0 ? "In Phantom or Solflare, tap your account name to copy it. It starts with letters and numbers, about 44 long." : undefined}
                   value={a}
-                  onChange={(v) => setAddresses((prev) => prev.map((x, j) => (j === i ? v : x)))}
+                  onChange={(v) => {
+                    setAddresses((prev) => prev.map((x, j) => (j === i ? v : x)));
+                    setFieldErrors((e) => (e[i] ? { ...e, [i]: "" } : e));
+                  }}
+                  status={fieldErrors[i] ? { type: "error", message: fieldErrors[i] } : undefined}
                   onEnter={() => void run()}
                   placeholder="Paste a Solana address, e.g. 7xKX…gAsU"
                   hasClear
@@ -326,8 +343,21 @@ export default function ReportApp() {
                   <Button variant="ghost" size="sm" label="+ Add another wallet you own" onClick={() => setAddresses((p) => [...p, ""])} />
                 )}
                 {addresses.length > 1 && (
-                  <Button variant="ghost" size="sm" label="Remove last" onClick={() => setAddresses((p) => p.slice(0, -1))} />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label="Remove last"
+                    onClick={() => {
+                      setAddresses((p) => p.slice(0, -1));
+                      setFieldErrors({});
+                    }}
+                  />
                 )}
+              </HStack>
+              <HStack gap={2} wrap="wrap" vAlign="center">
+                <Text type="supporting" color="secondary">
+                  Just looking? These are real public wallets:
+                </Text>
                 {SAMPLES.map((s) => (
                   <Button
                     key={s.address}
@@ -342,7 +372,6 @@ export default function ReportApp() {
                   />
                 ))}
               </HStack>
-              {available.length === 0 && <OpenInWallet path="/" />}
             </VStack>
 
             <Divider />
@@ -377,6 +406,13 @@ export default function ReportApp() {
 
             <Button variant="primary" size="lg" label={loading ? "Reading your swaps…" : "Work out my tax"} isLoading={loading} onClick={() => void run()} width="100%" />
             {error && <Banner status="error" title={error} collapsible={false} />}
+            {/* Below the button, so the button and any error stay in view on a laptop screen. */}
+            {available.length === 0 && (
+              <>
+                <Divider />
+                <OpenInWallet path="/" />
+              </>
+            )}
           </VStack>
         </Card>
       </Grid>

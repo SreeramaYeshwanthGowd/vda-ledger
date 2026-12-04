@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { CoingeckoError } from "@/lib/coingecko";
+import { CoingeckoError, failureMessage } from "@/lib/coingecko";
 import { rateLimited } from "@/lib/ratelimit";
 import { isAddress, loadEstimates, MAX_WALLETS } from "@/lib/report-data";
 
@@ -31,6 +31,6 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     console.error(e);
     const status = e instanceof CoingeckoError && e.status >= 400 && e.status !== 401 && e.status !== 403 ? e.status : 502;
-    return Response.json({ error: e instanceof Error ? e.message : "Could not estimate prices." }, { status });
+    return Response.json({ error: failureMessage(e) }, { status });
   }
 }

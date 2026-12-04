@@ -1,6 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { recordReport } from "@/lib/stats";
-import { CoingeckoError } from "@/lib/coingecko";
+import { CoingeckoError, failureMessage } from "@/lib/coingecko";
 import { rateLimited } from "@/lib/ratelimit";
 import { fyError } from "@/lib/tax";
 import { isAddress, loadReportData, MAX_WALLETS } from "@/lib/report-data";
@@ -34,6 +34,6 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     const status = e instanceof CoingeckoError ? (e.status === 401 || e.status === 403 ? 502 : e.status) : 500;
     console.error(e);
-    return Response.json({ error: e instanceof Error ? e.message : "Something went wrong." }, { status: status >= 400 ? status : 500 });
+    return Response.json({ error: failureMessage(e) }, { status: status >= 400 ? status : 500 });
   }
 }

@@ -15,12 +15,24 @@ export class CoingeckoError extends Error {
   }
 }
 
+export const MISSING_KEY = "COINGECKO_API_KEY is not set. Copy .env.example to .env.local and add your key.";
+
+/** What to tell the person when reading a wallet fails. The details stay in the server log. */
+export function failureMessage(e: unknown): string {
+  if (!(e instanceof CoingeckoError)) return "Something went wrong reading this wallet. Try again in a minute.";
+  if (e.message === MISSING_KEY) return MISSING_KEY;
+  if (e.status === 429) return "The price service (Coingecko) is busy right now. Try again in a minute.";
+  if (e.status === 401 || e.status === 403)
+    return "The price service turned down this app's API key. Running VDA Ledger yourself? Check COINGECKO_API_KEY in .env.local: wallet data needs the Analyst plan or above.";
+  return "The price service (Coingecko) had a problem with this wallet just now. Try again in a minute.";
+}
+
 // Small in-memory cache so repeat views of the same wallet do not spend API calls.
 const cache = new Map<string, { at: number; ttl: number; value: unknown }>();
 
 async function cg<T>(path: string, ttlMs: number): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new CoingeckoError("COINGECKO_API_KEY is not set. Copy .env.example to .env.local and add your key.", 500);
+  if (!key) throw new CoingeckoError(MISSING_KEY, 500);
   const hit = cache.get(path);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.value as T;
 
