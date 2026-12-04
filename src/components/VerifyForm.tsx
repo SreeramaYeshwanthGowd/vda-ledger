@@ -86,7 +86,7 @@ export default function VerifyForm() {
       const tx = await res.json();
       if (!res.ok) {
         anchorOk = false;
-        lines.push(`On-chain record: ${tx.error ?? "could not be read"}.`);
+        lines.push(`On-chain record: ${String(tx.error ?? "could not be read").replace(/\.$/, "")}.`);
       } else {
         const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered);
         anchorOk = check.ok;
