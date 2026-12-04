@@ -4,7 +4,7 @@ import { CREDIT_TEXT, CREDIT_URL } from "@/lib/credit";
 import { inr, qty, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
-import { fyError, fyOf } from "@/lib/tax";
+import { fyError, fyInText, fyOf } from "@/lib/tax";
 import { BOT_USERNAME, botId, esc, tg, webhookSecret, type Message, type Update } from "@/lib/telegram";
 import { readStats, recordReport } from "@/lib/stats";
 
@@ -24,7 +24,7 @@ const HELP = [
   "",
   "Send me a Solana wallet address and I'll work out the tax on its swaps for this financial year: every swap priced in rupees at the moment it happened, India's 30% rule, losses not set off.",
   "",
-  "For another year, add it after the address, e.g. <code>&lt;address&gt; 2025-26</code>.",
+  "For another year, add it after the address, e.g. <code>&lt;address&gt; 2025-26</code> (FY25-26 and 2025-2026 work too).",
   "In a group, use <code>/tax &lt;address&gt;</code>.",
   "Read-only: nothing is signed and no funds move. Not tax advice.",
   "",
@@ -90,8 +90,11 @@ async function handle(msg: Message, origin: string) {
       await tg("sendMessage", { chat_id: chatId, text: HELP, parse_mode: "HTML", reply_markup: { inline_keyboard: [[addToGroup], [shareWithFriend]] }, ...replyTo });
     return;
   }
-  const fy = /\b(\d{4}-\d{2})\b/.exec(text)?.[1] ?? fyOf(new Date());
-  const badFy = fyError(fy);
+  // "2025-26", "2025-2026", "FY25-26", "AY 2026-27"…; none means this year. Something year-like that
+  // can't be read gets a question back rather than a silent "this year".
+  const said = fyInText(text);
+  const fy = said && "fy" in said ? said.fy : fyOf(new Date());
+  const badFy = said && "error" in said ? said.error : fyError(fy);
   if (badFy) {
     await tg("sendMessage", { chat_id: chatId, text: badFy, ...replyTo });
     return;

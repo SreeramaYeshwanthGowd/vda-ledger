@@ -157,6 +157,34 @@ export function fyError(fy: string, now = new Date()): string | null {
   return null;
 }
 
+const WRITE_IT_LIKE = "Write the financial year like 2025-26.";
+
+/**
+ * The financial year written in a message (the Telegram bot's input), as "2025-26". Reads "2025-26",
+ * "2025-2026", "2025/26", "FY25-26", "FY 2025-26", "FY26" (the year ending March 2026) and "AY 2026-27"
+ * (an assessment year is the year after the financial year it assesses). Wallet addresses in the text
+ * are ignored. Null if no year is mentioned; `error` if one is but can't be read as a financial year.
+ */
+export function fyInText(text: string): { fy: string } | { error: string } | null {
+  const t = text.replace(/[1-9A-HJ-NP-Za-km-z]{32,}/g, " ").replace(/[–—]/g, "-");
+  const fyFrom = (start: number) => ({ fy: `${start}-${String((start + 1) % 100).padStart(2, "0")}` });
+  const full = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
+
+  const pair = /(?<![\w-])(FY|AY)?\s*(\d{4}|\d{2})\s*[-/]\s*(\d{4}|\d{2})(?![\w-])/i.exec(t);
+  if (pair) {
+    const first = full(pair[2]);
+    if (Number(pair[3]) % 100 !== (first + 1) % 100) return { error: WRITE_IT_LIKE };
+    return fyFrom(pair[1]?.toUpperCase() === "AY" ? first - 1 : first);
+  }
+  const single = /(?<![\w-])(FY|AY)\s*(\d{4}|\d{2})(?![\w-])/i.exec(t);
+  if (single) {
+    const ends = full(single[2]); // "FY26": the year ending in March 2026
+    return fyFrom(single[1].toUpperCase() === "AY" ? ends - 2 : ends - 1);
+  }
+  if (/(?<![\w-])\d{4}(?![\w-])/.test(t)) return { error: "Which financial year? Write it like 2025-26." };
+  return null;
+}
+
 /** The financial year before `fy`: "2026-27" -> "2025-26". */
 export function previousFy(fy: string): string {
   const y = Number(fy.slice(0, 4));

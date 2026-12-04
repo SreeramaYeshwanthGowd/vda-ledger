@@ -4,6 +4,7 @@ import {
   computeReport,
   fyBounds,
   fyError,
+  fyInText,
   fyOf,
   istDate,
   previousFy,
@@ -57,6 +58,33 @@ describe("financial year helpers", () => {
     expect(fyError("2026", now)).toMatch(/like 2025-26/);
     expect(fyError("", now)).toMatch(/like 2025-26/);
     expect(fyError("2026-27", new Date("2026-03-31T18:00:00Z"))).toMatch(/hasn't started/); // 23:30 IST on 31 Mar 2026
+  });
+
+  it("reads the year from a bot message however people write it", () => {
+    const W = "H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC";
+    for (const [text, fy] of [
+      [`${W} 2025-26`, "2025-26"],
+      [`${W} 2025-2026`, "2025-26"],
+      [`${W} 2025/26`, "2025-26"],
+      [`${W} 2025 – 26`, "2025-26"],
+      [`/tax ${W} FY25-26`, "2025-26"],
+      [`/tax@vdaledger_bot ${W} fy 2025-26`, "2025-26"],
+      [`${W} FY 2024-2025`, "2024-25"],
+      [`${W} FY26`, "2025-26"], // the year ending March 2026
+      [`${W} AY 2026-27`, "2025-26"], // assessed the year after
+      [`2023-24 ${W}`, "2023-24"],
+    ] as const) {
+      expect(fyInText(text), text).toEqual({ fy });
+    }
+  });
+
+  it("doesn't mistake an address for a year, and asks instead of guessing", () => {
+    expect(fyInText("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")).toBeNull(); // contains "87", "97"…
+    expect(fyInText("H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC")).toBeNull();
+    expect(fyInText("FY25H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC")).toBeNull(); // "FY25" inside the address
+    expect(fyInText("/tax")).toBeNull();
+    expect(fyInText("2025-27")).toEqual({ error: "Write the financial year like 2025-26." });
+    expect(fyInText("2025")).toEqual({ error: "Which financial year? Write it like 2025-26." });
   });
 
   it("finds the year before, and counts the swaps in a year by Indian time", () => {
