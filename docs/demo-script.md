@@ -10,18 +10,20 @@ The sample wallet still trades, so its figures move a little every day. The scri
 - The hand-recorded clip shows one real chain of events: Phantom signs the report, "Record on Solana" sends the memo, and `/verify` turns green on that same file.
 - The Telegram clip is on a phone.
 - Name the Coingecko endpoint that drives it (the onchain wallet-trades endpoint) once, out loud or on screen.
+- Keep the advance-tax line (next instalment date) in view under the answer in scene 2, and consider a beat on "If you sold everything you hold today" (live Coingecko prices for the wallet's Solana balances) before scene 3.
+- Scene 5 packs a download, a Phantom signature and a memo into 12 s: give it about 20 s. If the cut runs long, scene 7 can show fewer channels.
 
 ## 1. The problem [0:00–0:14]
 
 **Show:** the start page.
 
-**Say:** "If you trade crypto in India, every swap is a taxable sale. Thirty percent on every gain, and your losses don't count. Your exchange gives you a tax statement. But if you trade on Solana? Nobody does. So I built one."
+**Say:** "If you trade crypto in India, every swap is a taxable sale. Thirty percent on every gain, and your losses don't count. You may even owe it during the year, as advance tax. Your exchange gives you a tax statement. But if you trade on Solana? Nobody does. So I built one."
 
 ## 2. One answer [0:14–0:33]
 
 **Show:** click "Try a busy memecoin trader"; the answer appears.
 
-**Say:** "We pull every swap from Coingecko's onchain wallet-trades data: over thirteen hundred this year, each priced in rupees at the moment it happened, and checked against Solana when the feed looks wrong. The answer? Over five and a half lakh. The catch: overall, this trader lost about thirty-three lakh. Every gain is taxed on its own."
+**Say:** "We pull every swap from Coingecko's onchain wallet-trades data: over thirteen hundred this year, each priced at the moment it happened, converted to rupees, and checked against Solana when the feed looks wrong. The answer? Over five and a half lakh. The catch: overall, this trader lost about thirty-three lakh. Every gain is taxed on its own."
 
 ## 3. The unknowns [0:33–0:52]
 

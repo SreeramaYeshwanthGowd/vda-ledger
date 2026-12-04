@@ -58,7 +58,7 @@ Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/
 
   <img src="docs/screenshots/4-blink.jpg" alt="The blink preview: the Solana Action's card after 'FY 2026-27 so far' with the sample wallet" width="640">
 
-- **Where people already are.** Blinks only unfurl on X for actions in Dialect's registry, and that's offline as of December 2026. So the same result also travels three other ways:
+- **Where people already are.** Blink clients only unfurl actions that are verified in Dialect's Actions Registry ([Solana docs](https://solana.com/docs/advanced/actions)), so until this one is listed there, a link on X shows as a plain link. The same result also travels three other ways:
   - "Share on X" posts a link whose preview is the result card, signed by the server, so the number can't be edited.
   - [@vdaledger_bot](https://t.me/vdaledger_bot) on Telegram answers a pasted wallet address with the card, the breakdown and a link to the full report (`src/app/api/telegram/route.ts`). It runs the same pipeline as the site and the blink.
   - "Open in Phantom / Solflare" deep links, with a QR code on desktop, open the site inside the wallet app on a phone, with the wallet connected.
