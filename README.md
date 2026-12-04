@@ -14,15 +14,15 @@ India taxes crypto in a blunt way: 30% on every gain (plus 4% cess), every token
 
 This does that work for you. It reads every swap the wallet made, values each at its execution price, converts it to rupees at that day's rate, matches costs first-in-first-out and applies the rules.
 
-![The answer for the busy sample wallet: about ₹5,72,308 owed, split into certain, estimated and ₹0-cost parts](docs/screenshots/2-answer.jpg)
+![The answer for the busy sample wallet: about ₹5,72,308 owed even though its swaps lost ₹32,99,883 overall, split into certain, estimated and ₹0-cost parts](docs/screenshots/2-answer.jpg)
 
 ## What you get
 
 The results page goes from the answer down to the evidence, roughly the way a C4 diagram zooms in:
 
-1. **The answer.** "You owe about ₹X", split into the part that's certain, the part based on estimated purchase prices, and the part that counts untraceable tokens at ₹0 cost. During the year it also shows the next advance-tax instalment, and what selling everything you still hold would add to the bill: today's Coingecko prices for the wallet's live balances (read from Solana), matched against your oldest unsold purchases.
-2. **Where it comes from.** A table where each token expands into its sales, and each sale into the purchase lots it was matched against. Every sale links to its transaction on Solscan.
-3. **Schedule VDA.** A CSV in the ITR form's own layout (seven columns, DD/MM/YYYY dates, whole rupees), a detailed CSV for your CA, and an optional wallet-signed proof.
+1. **The answer.** "You owe about ₹X", split into the part that's certain, the part based on estimated purchase prices, and the part that counts untraceable tokens at ₹0 cost. It says plainly when you lost money overall and still owe: the busy sample lost ₹32,99,883 on its swaps this year and owes ₹5,72,308, because each gain is taxed on its own. During the year it also shows the next advance-tax instalment, and what selling everything you still hold would add to the bill: today's Coingecko prices for the wallet's live balances (read from Solana), matched against your oldest unsold purchases.
+2. **Where it comes from.** A table where each token expands into its sales, and each sale into the purchase lots it was matched against. Every sale links to its transaction on Solscan. On a phone it narrows to what was sold, for how much, and the taxable part.
+3. **Schedule VDA.** A CSV in the ITR form's own layout (seven columns, DD/MM/YYYY dates, whole rupees), under capital gains or business income, a detailed CSV for your CA, and an optional wallet-signed proof.
 
 | Where it comes from | Your Schedule VDA |
 |---|---|
@@ -73,14 +73,14 @@ This was the hardest part. A lot of what people sell came into the wallet some o
 - **Transfers in:** each transfer into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price. FIFO matching uses those lots like any other.
 - **No transfer record** (native SOL, for example): the cost is the *lowest* market price between the wallet's first activity and the sale. That can overstate your gain but never understate it, and the purchase date can't land after the sale.
 
-The strict figure, with those tokens at ₹0 cost, is always shown next to the estimate, and a price you type in replaces the estimate for that token. On the busy sample wallet (FY 2026-27, 1,332 swaps up to 4 December) the strict figure is ₹10,83,755 and the estimated one ₹5,72,308. The wallet still trades, so both keep moving.
+The strict figure, with those tokens at ₹0 cost, is always shown next to the estimate, and a price you type in replaces the estimate for that token, with the date you bought it if you add one (the ITR asks for a purchase date; without one that cell is left blank rather than guessed). On the busy sample wallet (FY 2026-27, 1,332 swaps up to 4 December) the strict figure is ₹10,83,755 and the estimated one ₹5,72,308. The wallet still trades, so both keep moving.
 
 ## Checking the numbers
 
-- **Against the chain:** I took 50 random swaps and compared Coingecko's amounts with the wallet's actual balance changes from Solana RPC. All 50 token amounts matched exactly. On the SOL side the wallet always paid a bit more than the trade itself (median 2.5%). That's trading-bot fees, priority fees and tips, which Indian law doesn't let you deduct anyway.
+- **Against the chain:** `scripts/check-against-chain.mjs` takes random swaps from a wallet's last 30 days (transactions with a single trade, so a multi-hop route can't blur the comparison) and compares Coingecko's amounts with the wallet's actual balance changes in each transaction, read over Solana RPC. On the busy sample on 4 December, all 50 token amounts matched the chain exactly. On the SOL side the wallet always came out a little worse than the trade itself (median 3.3%, from 1.1% to 35% on the smallest trades): trading-bot fees, priority fees, tips and token-account rent, which Indian law doesn't let you deduct anyway. Run it yourself with `node --env-file=.env.local scripts/check-against-chain.mjs [wallet] [count] [days] [seed]`.
 - **Broken routes:** sometimes Coingecko's feed misses one leg of a multi-hop route. In one real case, 31.8M ZINU went out for 3.93 SOL, but the feed showed 450 USDC being sold as well. Transactions like that (several tokens on one side, or sides that disagree by more than 3x) are read again from Solana itself, and what actually left and arrived in the wallet replaces the feed's version. On the busy wallet that's 176 transactions (as of 4 December); they're marked "checked on-chain" in the table. This uses Helius's parsed-transactions API, 100 per call (`HELIUS_API_KEY`); without the key the report still works, just without this check.
 - **On real data:** across the busy wallet's 4,707 Schedule VDA lines (as of 4 December), no purchase date falls after its sale, and the CSV total matches the screen. The website, the blink and the share card give the same figure for it (₹5,72,308).
-- **Unit tests:** the tax engine, trade cleaning, the estimates, the breakdown table, the proof/memo code and the settings all have tests (`npm test`).
+- **Unit tests:** the tax engine, trade cleaning, the estimates, the breakdown table, the proof/memo code, the settings, the blink's 15-second budget and the rate limit all have tests (`npm test`, 72 of them).
 
 ## The rules it applies
 
@@ -93,7 +93,13 @@ The strict figure, with those tokens at ₹0 cost, is always shown next to the e
 
 That's section 115BBH of the Income-tax Act 1961, which carries over into the 2025 Act from April 2026. It isn't tax advice; get your CA to look at the return.
 
-Not covered yet: exchange trades, staking rewards, airdrops as income, NFT sales, fees and surcharge.
+## Limits
+
+- **What's covered.** Swaps in Solana trading apps, as Coingecko's wallet-trades feed lists them. Not covered yet: exchange trades, tokens sent to other people (payments, gifts), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high incomes. The app says the same under every report.
+- **Speed.** A wallet's first look reads every swap from Coingecko: 5 to 15 seconds for most wallets, up to about 30 for one with thousands of swaps. Repeat runs take a few seconds, because what was read is cached in the server's memory.
+- **The blink waits at most 15 seconds.** Wallets spin while a blink works, so a press answers within 15 s, with the figure or a "Still reading this wallet's swaps" card that shows no figure and offers Check again. The report keeps running after that answer (Next's `after()`), but only until Vercel stops the function, 60 s after the press (`maxDuration` in `src/app/api/actions/tax/route.ts`). The busy sample takes 12 to 26 s cold, so it finishes within one press. A wallet that needs longer than 60 s can't: what was read stays cached on that server instance, so a later press is quicker if it reaches the same instance, but on a fresh one it starts over. An upstream call that hangs (calls are retried, but have no timeout of their own) holds its run until that cut-off. The website splits the work into two requests, so it has more room.
+- **Per instance.** Rate limits (30 requests an hour per network, for each API route), the response cache and the blink's in-progress runs live in each server instance's memory, so on Vercel they apply per instance, not across all of them.
+- **Usage counts** need Upstash Redis (`KV_REST_API_URL`, `KV_REST_API_TOKEN`); without it `/stats` says counting is off.
 
 ## Built during the hackathon (from 2 Dec 2026)
 
@@ -102,7 +108,10 @@ This isn't an existing project. The first commit is the create-next-app scaffold
 - **2 Dec, first version:** the tax engine (FIFO lots, rupee pricing, 30% + cess, Schedule VDA CSV); the Coingecko wallet-trades client, with duplicate removal and multi-hop netting; market estimates for tokens with no visible purchase; wallet connect and the signed ownership proof; the memo record on Solana and `/verify`; the ITR-format CSV; the report UI.
 - **2 Dec, PRs #1 to #18:** multi-wallet reports where every wallet signs; the Solana Action (blink) and its `/blink` preview; steadier estimates (retries, a few prices at a time, failures reported); valuing swaps by the stablecoin side; rebuilding broken swaps from the chain (Helius); signed share cards for X; Open in Phantom or Solflare, with a QR code; the Telegram bot, with `/stats` and group support; the `/stats` usage page.
 - **3 Dec, PRs #19 to #22:** a real mainnet sample proof that `/verify` checks; number formatting and fixes from a review round; "if you sold everything today" from live Solana balances and Coingecko prices; the demo script.
-- **4 Dec, final polish:** settings left empty after copying `.env.example` no longer break a local run (the rate limit was 0); one financial-year check across the website, blink, share card and bot; the Coingecko credit as its attribution guide asks, on every screen, card, blink and bot reply; new screenshots; the setup steps below, checked with the dev server and a production build.
+- **4 Dec, final polish:** settings left empty after copying `.env.example` no longer break a local run (the rate limit was 0); one financial-year check across the website, blink, share card and bot; the Coingecko credit as its attribution guide asks, on every screen, card, blink and bot reply; the setup steps below, checked with the dev server and a production build.
+- **4 Dec, for people new to crypto:** a first-time-user walkthrough in a real browser, then fixes for whatever tripped it up: a card that says what's happening while a wallet loads, and for how long; address mistakes (an Ethereum address, a `.sol` name, a transaction ID) named on the box before anything is fetched; no dead ends (an empty year offers the year before, sample wallets lead to a real signed report); plain words instead of "Tx", "slot" and "swap(s)"; a layout that fits a phone.
+- **4 Dec, speed:** the report pipeline runs its independent calls side by side, so the busy sample's first full report went from about 25 s to 12 s; the blink answers within 15 s, with the figure or an honest "still reading" card and a Check again button.
+- **4 Dec, review round:** after a strict review of the production build: the "lost money overall, still owes tax" line under the answer and in the blink and bot; certain/estimated/₹0-cost parts that add up to the headline; a breakdown table that fits a phone; Schedule VDA under capital gains or business income, with purchase dates for prices you type; the bot reads years written as 2025-2026, FY25-26 or AY 2026-27; `/api/solana` rate-limited like the other routes; `scripts/check-against-chain.mjs` to re-run the chain check; this Limits section and new screenshots.
 
 ## Architecture
 
@@ -199,8 +208,10 @@ src/lib/env.ts         settings, with empty values treated as not set
 src/lib/proof.ts       signed-message proof
 src/lib/anchor.ts      memo format and checks
 src/lib/wallet.ts      Wallet Standard connect, sign, memo transaction
+src/lib/blink.ts       the blink's 15-second budget and its answer cards
 src/app/api/*          report, estimate and Solana RPC routes
 src/components/*       UI
+scripts/check-against-chain.mjs   Coingecko's swap amounts vs. the wallet's balance changes on Solana
 ```
 
 The UI uses [Astryx](https://github.com/meta/astryx), Meta's open source design system.
@@ -218,7 +229,7 @@ cp .env.example .env.local   # on Windows: copy .env.example .env.local
 npm run dev                  # http://localhost:3000
 ```
 
-Open http://localhost:3000 and click "Try a casual trader" or "Try a busy memecoin trader" (about 2,000 swaps). A wallet's first run can take up to 40 seconds while every swap is read and priced; repeat runs are quick. If the key is missing, the page says `COINGECKO_API_KEY is not set`.
+Open http://localhost:3000 and click "Try a casual trader" or "Try a busy memecoin trader" (about 1,300 swaps this financial year). A wallet's first run takes 5 to 15 seconds while every swap is read and priced, up to about 30 for the busy one; repeat runs take a few seconds. If the key is missing, the page says `COINGECKO_API_KEY is not set`.
 
 Only the Coingecko key is required:
 
@@ -228,7 +239,7 @@ Only the Coingecko key is required:
 | `HELIUS_API_KEY` | Re-reads swaps whose price-feed legs look broken from the Solana transaction itself ("checked on-chain"). Without it those swaps are used as the feed has them. |
 | `SOLANA_RPC_URL` | Your own RPC for `/verify` and the memo transaction. Default: Helius when its key is set, else the public mainnet RPC. |
 | `TELEGRAM_BOT_TOKEN` | The bot's webhook at `/api/telegram`. Point the bot's webhook there with `secret_token` set to `webhookSecret()` from `src/lib/telegram.ts`. |
-| `RATE_LIMIT_PER_HOUR` | Report requests per IP per hour. Default 30. |
+| `RATE_LIMIT_PER_HOUR` | Requests per IP per hour, for each API route. Default 30. |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis for the `/stats` usage page. Without them nothing is counted. |
 
 Tests and a production build:
@@ -237,6 +248,7 @@ Tests and a production build:
 npm test        # unit tests (vitest)
 npm run build
 npm start       # http://localhost:3000
+node --env-file=.env.local scripts/check-against-chain.mjs   # Coingecko's amounts vs. Solana, 50 random swaps
 ```
 
 A rough script for the demo video is in [docs/demo-script.md](docs/demo-script.md).
