@@ -49,6 +49,17 @@ describe("settings copied from .env.example", () => {
     expect([overLimit("ip", "b"), overLimit("ip", "b"), overLimit("ip", "b")]).toEqual([false, false, true]);
   });
 
+  it("COINGECKO_API_KEY= stops with a message that says what to do, before any request", async () => {
+    vi.stubEnv("COINGECKO_API_KEY", "");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const { walletTrades } = await import("./coingecko");
+    await expect(walletTrades("H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC", new Date("2026-11-01"), new Date("2026-11-02"))).rejects.toThrow(
+      /COINGECKO_API_KEY is not set\. Copy \.env\.example to \.env\.local and add your key\./,
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it("SOLANA_RPC_URL= falls back to Helius when there's a key, else the public RPC", async () => {
     const { rpcUrl } = await import("./solana-rpc");
     vi.stubEnv("SOLANA_RPC_URL", "");
