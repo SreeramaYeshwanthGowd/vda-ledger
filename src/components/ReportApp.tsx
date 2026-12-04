@@ -96,6 +96,8 @@ export default function ReportApp() {
   );
   // The strictest figure: every token with no known purchase counted as free. An upper bound.
   const strictReport = useMemo(() => (data ? computeReport(data.swaps, data.rates, data.fy, manualCosts) : null), [data, manualCosts]);
+  // What a shared card shows: the server works it out from market data alone (estimates, nothing typed here).
+  const cardReport = useMemo(() => (data && estimates ? computeReport(data.swaps, data.rates, data.fy, [], estimates) : null), [data, estimates]);
   // The year before, if the history already read shows swaps in it: offered when this year has none.
   const earlier = useMemo(() => {
     if (!data) return null;
@@ -465,6 +467,7 @@ export default function ReportApp() {
             canUseEstimates={!!estimates}
             onToggleEstimates={() => setUseEstimates((u) => !u)}
             strictTaxInr={strictReport?.totals.totalTaxInr ?? 0}
+            cardTaxInr={cardReport?.totals.totalTaxInr ?? null}
             holdings={holdings?.forReport === data.generatedAt ? holdings.data : null}
             usdInrNow={rateAt(data.rates, Date.now())}
             signStatus={signStatus}

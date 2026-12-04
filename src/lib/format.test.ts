@@ -6,8 +6,8 @@ describe("rupee formats", () => {
     expect(inr(1834319.4)).toBe("₹18,34,319");
     expect(inr(-0.2)).toBe("₹0");
     expect(inrShort(99_999)).toBe("₹99,999"); // exact below a lakh
-    expect(inrShort(1_834_319)).toBe("₹18.3L");
-    expect(inrShort(18_769_211)).toBe("₹1.9Cr");
-    expect(inrShort(-1_834_319)).toBe("-₹18.3L");
+    expect(inrShort(1_834_319)).toBe("₹18.34L");
+    expect(inrShort(10_357_845)).toBe("₹1.04Cr"); // not "₹1Cr" beside exact figures
+    expect(inrShort(-1_834_319)).toBe("-₹18.34L");
   });
 });

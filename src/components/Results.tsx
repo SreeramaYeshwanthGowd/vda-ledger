@@ -53,6 +53,8 @@ interface Props {
   onToggleEstimates: () => void;
   /** tax if every token with no known purchase counted as free: the upper bound */
   strictTaxInr: number;
+  /** what a shared card shows (market estimates, no typed prices), or null if it isn't known here */
+  cardTaxInr: number | null;
   /** what the wallets hold now, at today's prices (current year only; null until loaded) */
   holdings: HoldingsData | null;
   usdInrNow: number;
@@ -105,6 +107,8 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   // Tokens that arrived without a swap we can see count at ₹0 cost, so the extra tax is a ceiling, not an estimate.
   const untraced = result.incomeFromUnknownCostInr > 0;
+  // Every gain comes from such tokens (say, coins moved in from an exchange): lead with what we can't see, not a scary figure.
+  const allUntraced = untraced && result.incomeFromUnknownCostInr >= result.incomeInr - 1;
   return (
     <Card padding={6} elevation="low">
       <VStack gap={4}>
@@ -113,11 +117,13 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
             If you sold everything you hold today
           </Text>
           <Text color="secondary">
-            {result.extraTaxInr > 0
-              ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. ${counted === 1 ? "Selling it" : "Selling them all"} now would add ${untraced ? "up to" : "about"} ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
-              : `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}, less than you paid for it, so selling it all now would add no tax. The losses can't lower the tax you already owe.`}
+            {result.extraTaxInr > 0 && allUntraced
+              ? `What this wallet holds is worth ${inr(result.valueInr)} at today's prices (${at}), but it came in without a swap we can see (bought on an exchange and sent here, for example), so we can't see what you paid. Moving your own coins in isn't taxed. Only if you sold it all now, and counting it at ₹0 cost, the strictest reading, would it add up to ${inr(result.extraTaxInr)} to this year's tax; what you really paid lowers that.`
+              : result.extraTaxInr > 0
+                ? `At today's prices (${at}) ${counted === 1 ? "the token you hold is" : `the ${counted} tokens you hold are`} worth ${inr(result.valueInr)}. ${counted === 1 ? "Selling it" : "Selling them all"} now would add ${untraced ? "up to" : "about"} ${inr(result.extraTaxInr)} to this year's tax: 30% of ${inr(result.incomeInr)} in gains, plus the 4% cess.`
+                : `At today's prices (${at}) what you hold is worth ${inr(result.valueInr)}, less than you paid for it, so selling it all now would add no tax. The losses can't lower the tax you already owe.`}
           </Text>
-          {result.extraTaxInr > 0 && untraced && (
+          {result.extraTaxInr > 0 && untraced && !allUntraced && (
             <Text color="secondary">
               {inr(result.incomeFromUnknownCostInr)} of what you hold came into the wallet without a swap we can see (bought on an exchange and sent here, for example), so
               it counts at ₹0 cost, the strictest reading. Whatever you really paid for it lowers that extra tax.
@@ -182,7 +188,9 @@ const TOKENS_SHOWN = 25;
  * Share the answer as a link that X, WhatsApp and Telegram show as a card. The server works the
  * number out again and signs it, so a shared card can't be edited into a different figure.
  */
-function ShareRow({ wallet, fy, typedPrices }: { wallet: string; fy: string; typedPrices: boolean }) {
+function ShareRow({ wallet, fy, typedPrices, cardTaxInr, shownTaxInr }: { wallet: string; fy: string; typedPrices: boolean; cardTaxInr: number | null; shownTaxInr: number }) {
+  // The card is worked out on the server from market data alone, so it can differ from a figure changed on this page.
+  const differs = cardTaxInr !== null && Math.round(cardTaxInr) !== Math.round(shownTaxInr);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -232,7 +240,12 @@ function ShareRow({ wallet, fy, typedPrices }: { wallet: string; fy: string; typ
         <Button variant="secondary" size="sm" label="Share on X" isLoading={busy} onClick={() => void onX()} />
         <Button variant="ghost" size="sm" label={copied ? "Link copied" : "Copy share link"} isDisabled={busy} onClick={() => void onCopy()} />
         <Text type="supporting" color="secondary">
-          Shows your tax as a card, with your wallet address.{typedPrices ? " It uses market estimates, not the prices you typed." : ""}
+          Shows your tax as a card, with your wallet address.
+          {differs
+            ? ` The card shows ${inr(cardTaxInr ?? 0)}: it's worked out on our server from market data, so nobody can edit the number, and it can't carry changes you made here.`
+            : typedPrices && cardTaxInr === null
+              ? " It uses market estimates, not the prices you typed."
+              : ""}
         </Text>
       </HStack>
       {error && <Banner status="error" title={error} collapsible={false} />}
@@ -258,6 +271,7 @@ export default function Results({
   canUseEstimates,
   onToggleEstimates,
   strictTaxInr,
+  cardTaxInr,
   holdings,
   usdInrNow,
   signStatus,
@@ -279,6 +293,13 @@ export default function Results({
   const net = t.incomeInr + t.ignoredLossInr;
   const stillUnknown = report.unknownCost.filter((u) => u.source === "unknown").length;
   const estimatedCount = report.unknownCost.filter((u) => u.source === "estimate").length;
+  const manualCount = report.unknownCost.filter((u) => u.source === "manual").length;
+  // How the tokens with no visible purchase got their cost; every one is in exactly one group.
+  const kinds = [
+    estimatedCount > 0 && `${estimatedCount} estimated`,
+    manualCount > 0 && `${manualCount} priced by you`,
+    stillUnknown > 0 && `${stillUnknown} counted at ₹0 cost`,
+  ].filter((k): k is string => !!k);
   // Tokens still counted as free first: those are the ones worth typing a price for.
   const needsPrice = [...report.unknownCost].sort((a, b) => Number(b.source === "unknown") - Number(a.source === "unknown"));
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
@@ -394,7 +415,9 @@ export default function Results({
               </Grid>
             )}
             <Attribution />
-            {wallets.length === 1 && !estimating && !noSwaps && <ShareRow wallet={wallets[0]} fy={report.fy} typedPrices={Object.keys(costs).length > 0} />}
+            {wallets.length === 1 && !estimating && !noSwaps && (
+              <ShareRow wallet={wallets[0]} fy={report.fy} typedPrices={Object.keys(costs).length > 0} cardTaxInr={cardTaxInr} shownTaxInr={t.totalTaxInr} />
+            )}
           </VStack>
         </Card>
 
@@ -417,11 +440,13 @@ export default function Results({
           <Banner
             status={stillUnknown > 0 ? "warning" : "info"}
             title={
-              stillUnknown > 0 && estimatedCount > 0
-                ? `${report.unknownCost.length} tokens came in without a purchase we can see: ${estimatedCount} estimated, ${stillUnknown} counted at ₹0 cost`
+              kinds.length > 1
+                ? `${report.unknownCost.length} tokens came in without a purchase we can see: ${kinds.join(", ")}`
                 : stillUnknown > 0
                   ? `We don't know what you paid for ${stillUnknown === 1 ? "one token" : `${stillUnknown} tokens`}`
-                  : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
+                  : manualCount > 0
+                    ? `You entered what you paid for ${manualCount === 1 ? "one token" : `${manualCount} tokens`}`
+                    : `Purchase prices estimated for ${report.unknownCost.length === 1 ? "one token" : `${report.unknownCost.length} tokens`}`
             }
             description={[
               "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
@@ -429,7 +454,7 @@ export default function Results({
                 ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity, so your tax is never understated."
                 : "",
               stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-              "Know what you really paid? Type it in per token and press Enter: everything updates.",
+              "Know what you really paid? Type it in per token; everything updates when you press Enter or tap outside the box.",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -477,6 +502,7 @@ export default function Results({
                     {c && c.inr > 0 && (
                       <DateInput
                         label="Bought on"
+                        description="Goes on every line that uses this price."
                         isOptional
                         value={c.acquiredOn as ISODateString | undefined}
                         onChange={(d) => onCostDate(u.mint, d)}

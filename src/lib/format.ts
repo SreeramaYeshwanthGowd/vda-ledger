@@ -4,8 +4,8 @@ const numFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 6 });
 
 /** ₹1,23,456 */
 export const inr = (n: number) => inrFmt.format(Math.round(n) || 0); // `|| 0` turns -0 into 0, so no "-₹0"
-const inrCompactFmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 1 });
-/** For narrow tables: exact up to ₹99,999, then ₹18.3L and ₹1.9Cr. */
+const inrCompactFmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 2 });
+/** For narrow tables: exact up to ₹99,999, then ₹18.34L and ₹1.04Cr. */
 export const inrShort = (n: number) => (Math.abs(Math.round(n)) >= 100_000 ? inrCompactFmt.format(Math.round(n)) : inr(n));
 /** ₹1,23,456.78 */
 export const inr2 = (n: number) => inrFmt2.format(Math.round(n * 100) / 100 || 0);
