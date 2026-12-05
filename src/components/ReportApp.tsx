@@ -314,11 +314,15 @@ export default function ReportApp() {
           <Heading level={1} type="display-2" textWrap="balance">
             How much tax do you owe on your Solana trades?
           </Heading>
-          <Text type="large" color="secondary" textWrap="pretty">
+          <Text type="large" color="secondary" textWrap="pretty" className="max-sm:hidden">
             In India, every swap counts as selling a coin, even one token for another, and the profit is taxed. Paste a wallet address or connect your wallet: we price
             each swap at the moment it happened, in rupees at that day&apos;s rate, work out the tax, and fill in the crypto section of your income-tax return for you.
           </Text>
-          <HStack gap={2} wrap="wrap">
+          {/* On a phone the first thing to press (a sample wallet) has to be on the first screen: a shorter lede, no badges. */}
+          <Text type="large" color="secondary" textWrap="pretty" className="sm:hidden">
+            In India every swap is a sale, even token to token, and the profit is taxed. Paste a wallet address, or try a sample below.
+          </Text>
+          <HStack gap={2} wrap="wrap" className="max-sm:hidden">
             <Badge variant="neutral" label="Flat 30% tax, plus 4% cess" />
             <Badge variant="neutral" label="Oldest coins sold first" />
             <Badge variant="neutral" label="File ready for your return" />
