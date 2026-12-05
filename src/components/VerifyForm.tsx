@@ -205,7 +205,7 @@ export default function VerifyForm() {
             />
             <TextInput
               label="Wallet that should have signed"
-              description="Optional: the client's wallet address."
+              description="The client's wallet address."
               isOptional
               value={signer}
               onChange={(v) => {
@@ -216,7 +216,7 @@ export default function VerifyForm() {
             />
             <FileInput
               label="ITR file (.csv)"
-              description="Optional: checks it's the file that was recorded, and that its sales are in the recorded year."
+              description="Checks it's the file that was recorded, and that its sales are in the recorded year."
               isOptional
               accept=".csv,text/csv"
               value={csvFile}
@@ -263,7 +263,7 @@ export default function VerifyForm() {
         />
         <FileInput
           label="Schedule VDA CSV"
-          description="Optional: checks that the file wasn't changed after it was signed."
+          description="Checks that the file wasn't changed after it was signed."
           isOptional
           accept=".csv,text/csv"
           value={csvFile}

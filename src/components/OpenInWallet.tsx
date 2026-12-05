@@ -42,7 +42,9 @@ export default function OpenInWallet({ path }: { path?: string }) {
       </div>
       <VStack gap={2}>
         <Text type="supporting" color="secondary">
-          On your phone? Open this page inside your wallet app, where your wallet is already connected. On a computer, scan the code with your phone&apos;s camera.
+          On your phone? Open this page inside your wallet app, where your wallet is already connected.{" "}
+          {/* The QR is hidden below md, so is the sentence about it. */}
+          <span className="hidden md:inline">On a computer, scan the code with your phone&apos;s camera.</span>
         </Text>
         <HStack gap={2} wrap="wrap">
           <Button variant="secondary" size="sm" label="Open in Phantom" href={phantomLink(url)} />
