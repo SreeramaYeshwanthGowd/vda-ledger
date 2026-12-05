@@ -7,8 +7,8 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
-import { Badge } from "@astryxdesign/core/Badge";
 import { CREDIT_TEXT, CREDIT_URL } from "@/lib/credit";
+import { headerMarkStyle } from "@/lib/brand";
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -21,7 +21,10 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
           heading={
             <Link href="/" color="primary" weight="semibold">
               <HStack gap={2} vAlign="center">
-                <Badge variant="orange" label="₹" />
+                {/* The card's mark (src/lib/brand.ts): a flat orange tile with an ink ₹, the same in light and dark. */}
+                <span aria-hidden style={headerMarkStyle}>
+                  ₹
+                </span>
                 <Text weight="semibold">VDA Ledger</Text>
               </HStack>
             </Link>

@@ -49,8 +49,8 @@ export default function Home() {
               <Card key={s.n} padding={5}>
                 <VStack gap={2}>
                   <HStack gap={2} vAlign="center">
-                    <Badge variant="orange" label={s.n} />
-                    <Heading level={3}>{s.title}</Heading>
+                    <Badge variant="neutral" label={s.n} />
+                    <Heading level={3} weight="semibold">{s.title}</Heading>
                   </HStack>
                   <Text color="secondary">{s.body}</Text>
                 </VStack>
