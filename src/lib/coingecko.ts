@@ -27,47 +27,90 @@ export function failureMessage(e: unknown): string {
   return "The price service (Coingecko) had a problem with this wallet just now. Try again in a minute.";
 }
 
-// Small in-memory cache so repeat views of the same wallet do not spend API calls.
-const cache = new Map<string, { at: number; ttl: number; value: unknown }>();
+/** A small in-memory cache with a time limit per entry; when full, the oldest entry makes room. */
+export class BoundedCache<V> {
+  private items = new Map<string, { until: number; value: V }>();
+  constructor(private readonly max: number) {}
+  get size() {
+    return this.items.size;
+  }
+  get(key: string): V | undefined {
+    const hit = this.items.get(key);
+    if (!hit) return undefined;
+    if (Date.now() >= hit.until) {
+      this.items.delete(key);
+      return undefined;
+    }
+    return hit.value;
+  }
+  set(key: string, value: V, ttlMs: number) {
+    this.items.delete(key);
+    if (this.items.size >= this.max) this.items.delete(this.items.keys().next().value!);
+    this.items.set(key, { until: Date.now() + ttlMs, value });
+  }
+}
 
-/** One call gives up after this and is retried, so a hung connection can't hold a whole report. Normal calls take 1-3 s. */
+// Repeat views of the same wallet don't spend API calls, and the same request made twice at once is sent once.
+const cache = new BoundedCache<unknown>(500);
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** One attempt gives up after this and is retried, so a hung connection can't hold a whole report. Normal calls take 1-3 s. */
 const CALL_TIMEOUT_MS = 15_000;
+/** All attempts of one call, waits included, end by this: well inside Vercel's 60 s limit for the whole report. */
+export const CALL_DEADLINE_MS = 45_000;
 
-async function cg<T>(path: string, ttlMs: number): Promise<T> {
+function cg<T>(path: string, ttlMs: number): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new CoingeckoError(MISSING_KEY, 500);
+  if (!key) return Promise.reject(new CoingeckoError(MISSING_KEY, 500));
   const hit = cache.get(path);
-  if (hit && Date.now() - hit.at < hit.ttl) return hit.value as T;
+  if (hit !== undefined) return Promise.resolve(hit as T);
+  const running = inFlight.get(path);
+  if (running) return running as Promise<T>;
+  const run = fetchWithRetry<T>(path, key)
+    .then((value) => {
+      cache.set(path, value, ttlMs);
+      return value;
+    })
+    .finally(() => inFlight.delete(path));
+  inFlight.set(path, run);
+  return run;
+}
 
+async function fetchWithRetry<T>(path: string, key: string): Promise<T> {
+  const deadline = Date.now() + CALL_DEADLINE_MS;
+  const timedOut = () => new CoingeckoError(`Coingecko took too long on ${path.split("?")[0]}`, 504);
   for (let attempt = 0; ; attempt++) {
-    const backoff = () => new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    const left = () => deadline - Date.now();
+    // Wait before the next attempt, if there's time for one; false if there isn't.
+    const backoff = async () => {
+      const wait = 1000 * 2 ** attempt;
+      if (attempt >= 3 || left() <= wait) return false;
+      await new Promise((r) => setTimeout(r, wait));
+      return true;
+    };
+    if (left() <= 0) throw timedOut();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.min(CALL_TIMEOUT_MS, left()));
     let res: Response;
     try {
       res = await fetch(BASE + path, {
         headers: { "x-cg-pro-api-key": key, accept: "application/json" },
         cache: "no-store",
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal: ctrl.signal,
       });
     } catch (e) {
-      if (attempt < 3) {
-        await backoff();
-        continue;
-      }
-      throw e;
+      if (await backoff()) continue;
+      throw left() <= 0 || ctrl.signal.aborted ? timedOut() : e;
+    } finally {
+      clearTimeout(timer);
     }
     // Rate limits and server hiccups pass; retry them rather than lose the data.
-    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
-      await backoff();
-      continue;
-    }
+    if ((res.status === 429 || res.status >= 500) && (await backoff())) continue;
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new CoingeckoError(`Coingecko ${res.status} on ${path.split("?")[0]}: ${body.slice(0, 200)}`, res.status);
     }
-    const value = (await res.json()) as T;
-    if (cache.size > 500) cache.clear();
-    cache.set(path, { at: Date.now(), ttl: ttlMs, value });
-    return value;
+    return (await res.json()) as T;
   }
 }
 
@@ -170,21 +213,6 @@ export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise
   }
 }
 
-/** USD price of a Solana token on a day, from its onchain daily candles (close). Null if it had no market. */
-export async function tokenUsdOn(mint: string, day: Date): Promise<number | null> {
-  const before = Math.floor(day.getTime() / 1000) + 86_400;
-  try {
-    const res = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
-      `/onchain/networks/solana/tokens/${mint}/ohlcv/day?before_timestamp=${before}&limit=1&currency=usd`,
-      DAY_MS,
-    );
-    const close = res.data?.attributes?.ohlcv_list?.[0]?.[4];
-    return close && close > 0 ? close : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Token symbols for Solana mints, 30 per request, several requests at a time (a busy wallet has hundreds of tokens). */
 export async function tokenSymbols(mints: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -205,13 +233,16 @@ export async function tokenSymbols(mints: string[]): Promise<Map<string, string>
   return out;
 }
 
-/** Current USD prices for Solana tokens, 30 per request, cached for a minute. Tokens with no price are left out. */
+/**
+ * Current USD prices for Solana tokens, 30 per request, cached for a minute. Tokens with no price are left out, and so
+ * are those of a request that failed (they show as unpriced); only if every request fails is it an error.
+ */
 export async function tokenUsdNow(mints: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const unique = [...new Set(mints)];
   const batches: string[][] = [];
   for (let i = 0; i < unique.length; i += 30) batches.push(unique.slice(i, i + 30));
-  await Promise.all(
+  const results = await Promise.allSettled(
     batches.map(async (batch) => {
       const res = await cg<{ data: { attributes: { token_prices: Record<string, string | null> } } }>(
         `/onchain/simple/networks/solana/token_price/${batch.join(",")}`,
@@ -223,6 +254,8 @@ export async function tokenUsdNow(mints: string[]): Promise<Record<string, numbe
       }
     }),
   );
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (batches.length && failed.length === batches.length) throw failed[0].reason;
   return out;
 }
 
