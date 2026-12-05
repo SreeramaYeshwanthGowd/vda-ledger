@@ -8,3 +8,10 @@
 @import '@astryxdesign/theme-neutral/theme.css';
 @import '@astryxdesign/core/tailwind-theme.css';
 @import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Stat tiles are muted cards inside a card. In theme-neutral dark, --color-background-muted and --color-background-card
+   are both #1b1b1b, so the tiles lost their surface. Inside a card, muted takes the neutral overlay instead:
+   #0000000F on white in light (about the same as #f1f1f1), #ffffff1A on #1b1b1b in dark. (unslop R5) */
+.astryx-card .astryx-card[data-variant="muted"] {
+  --color-background-muted: var(--color-neutral);
+}
