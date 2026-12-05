@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "./env";
+import { fixtureResponse, fixturesOn } from "./fixtures";
 import type { RateSeries } from "./tax";
 import type { WalletTrade } from "./normalize";
 
@@ -60,6 +61,14 @@ const CALL_TIMEOUT_MS = 15_000;
 export const CALL_DEADLINE_MS = 45_000;
 
 function cg<T>(path: string, ttlMs: number): Promise<T> {
+  // VDA_FIXTURES=1: hand-made responses for the synthetic wallet, no key and no network (see fixtures.ts).
+  if (fixturesOn()) {
+    try {
+      return Promise.resolve(fixtureResponse(path) as T);
+    } catch (e) {
+      return Promise.reject(new CoingeckoError(e instanceof Error ? e.message : "No fixture", 404));
+    }
+  }
   const key = process.env.COINGECKO_API_KEY;
   if (!key) return Promise.reject(new CoingeckoError(MISSING_KEY, 500));
   const hit = cache.get(path);

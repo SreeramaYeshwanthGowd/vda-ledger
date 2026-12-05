@@ -2,6 +2,7 @@ import "server-only";
 import bs58 from "bs58";
 import { MEMO_PROGRAM_ID, type AnchorTx } from "./anchor";
 import { env } from "./env";
+import { fixtureBalances, fixturesOn } from "./fixtures";
 
 // Solana RPC calls made from the server, so a private RPC URL (SOLANA_RPC_URL) stays private.
 
@@ -22,6 +23,7 @@ interface TokenAccounts {
 
 /** Everything a wallet holds right now, by mint, in whole tokens. Native SOL is reported as wrapped SOL, as swaps use it. */
 export async function walletBalances(wallet: string): Promise<Map<string, number>> {
+  if (fixturesOn()) return fixtureBalances(wallet); // VDA_FIXTURES=1: no network (see fixtures.ts)
   const [lamports, ...accounts] = await Promise.all([
     rpc<{ value: number }>("getBalance", [wallet, { commitment: "confirmed" }]),
     ...TOKEN_PROGRAMS.map((programId) => rpc<TokenAccounts>("getTokenAccountsByOwner", [wallet, { programId }, { encoding: "jsonParsed", commitment: "confirmed" }])),

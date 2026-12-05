@@ -236,6 +236,8 @@ npm run dev                  # http://localhost:3000
 
 Open http://localhost:3000 and click "Try a casual trader" or "Try a busy memecoin trader" (about 1,300 swaps this financial year). A wallet's first run takes 5 to 15 seconds while every swap is read and priced, up to about 30 for the busy one; repeat runs take a few seconds. If the key is missing, the page says `COINGECKO_API_KEY is not set`.
 
+**No key yet?** Set `VDA_FIXTURES=1` in `.env.local` instead (or leave the key empty and run `VDA_FIXTURES=1 npm run dev`) and open http://localhost:3000/?wallet=8PRDLHrvtzRvnschf85BoiG9etWqw2Wact5DjBHTXavV&fy=2026-27. That's a made-up wallet with five swaps in hand-made data shaped like Coingecko's responses (`src/lib/fixtures.ts`), not real or recorded data; nothing goes over the network. Its answer is ₹37,128 (₹63,648 counting its first USDC at ₹0 cost), worked out by hand in `src/lib/golden/fixture-mode.golden.test.ts`. Any other wallet shows no swaps in this mode.
+
 Only the Coingecko key is required:
 
 | Setting | What it adds |
@@ -249,6 +251,7 @@ Only the Coingecko key is required:
 | `CARD_SECRET` | Key for signing result cards and share links. Default: derived from `COINGECKO_API_KEY`. Set it if you'd rather the two differ. |
 | `TELEGRAM_BOT_USERNAME` | The bot's username, for its share links. Default `vdaledger_bot`. |
 | `COINGECKO_API_BASE` | Coingecko's API address. Default `https://pro-api.coingecko.com/api/v3`. |
+| `VDA_FIXTURES` | `1` runs the app with no key and no network, on hand-made test data for one synthetic wallet (below). |
 
 Tests and a production build:
 
