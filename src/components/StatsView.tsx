@@ -44,7 +44,7 @@ function Daily({ days }: { days: Stats["daily"] }) {
           </Text>
           <div
             title={`${niceDate(d.day)}: ${d.wallets} wallet${d.wallets === 1 ? "" : "s"}`}
-            style={{ width: "100%", height: `${(d.wallets / max) * 80}%`, minHeight: 2, borderRadius: 3, background: "var(--color-accent, #f26b1d)", opacity: d.wallets ? 1 : 0.25 }}
+            style={{ width: "100%", height: `${(d.wallets / max) * 80}%`, minHeight: 2, borderRadius: 4, background: "#f26b1d", opacity: d.wallets ? 1 : 0.25 }}
           />
         </VStack>
       ))}
@@ -59,7 +59,7 @@ export default function StatsView({ stats: s }: { stats: Stats }) {
         <VStack gap={8} paddingBlock={6}>
           <VStack gap={2}>
             <Heading level={1}>Who&apos;s using VDA Ledger</Heading>
-            <Text type="large" color="secondary">
+            <Text type="large" weight="normal" color="secondary">
               Live numbers. Reports recorded on Solana are listed with their transactions, so you can check each one yourself on Solscan. Wallet counts come from our
               server. The two sample wallets on the start page are never counted.
             </Text>
