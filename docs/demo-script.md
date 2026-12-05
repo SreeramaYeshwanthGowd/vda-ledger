@@ -2,7 +2,7 @@
 
 The video is recorded automatically by a Playwright script (`record.mjs`, scene by scene, with the waits cut out), then a voiceover and three hand-recorded clips are added. Each scene lists what's on screen, then what to say. The number comes in the first line, the link and what to do next in the last. With the guide voice (`voice.mjs`, 106 s of speech), the recorder holds each scene for its line. A dry run on a local build of this round's code (5 December) came to 2:01 before the hand clips; about 18 s of clips brings it to roughly 2:20. The limit is 3 minutes.
 
-The sample wallet still trades, so its figures move a little every day. The script uses rounded numbers so the voice never contradicts the screen. On 5 December the local build showed for the busy sample: about ₹5,72,342 owed ("over five and a half lakh"), 1,341 swaps this year ("over thirteen hundred"), a ₹33,59,018 loss overall ("over thirty-three lakh"), and ₹10,98,795 counting untraced tokens at ₹0 cost ("over ten lakh").
+The sample wallet still trades, so its figures move a little every day. The script uses rounded numbers so the voice never contradicts the screen. On 5 December the local build showed for the busy sample: about ₹5,70,449 owed ("over five and a half lakh"), 1,341 swaps this year ("over thirteen hundred"), a ₹33,70,238 loss overall ("over thirty-three lakh"), and ₹10,98,795 counting untraced tokens at ₹0 cost ("over ten lakh").
 
 **Before re-recording**
 - Deploy this round's code first: the recorder reads the live site, and the newer steps (advance tax already paid, total or per token, verify by transaction, Record on Solana from the blink) are skipped on an older deployment.
@@ -19,7 +19,7 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 ## 2. Where it comes from [0:17–0:36]
 
-**Show:** the answer with its certain, estimated and ₹0-cost parts; then the advance-tax card and its "Advance tax already paid" box ("₹4,29,257 still to pay by 15 Dec 2026" when nothing has been paid).
+**Show:** the answer with its certain, estimated and ₹0-cost parts; then the advance-tax card and its "Advance tax already paid" box ("₹4,27,837 still to pay by 15 Dec 2026" when nothing has been paid).
 
 **Say:** "It reads every swap from Coingecko's onchain wallet-trades data: over thirteen hundred this year, each priced at the moment it happened, in rupees at that day's rate, and checked against Solana when the feed looks wrong. Every gain is taxed on its own, so the losses can't help. And it shows the next advance-tax instalment, less what you've already paid."
 
