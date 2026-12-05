@@ -19,7 +19,7 @@ import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from 
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { fyOf, nextAdvanceTax, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
-import { inr, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
+import { count, inr, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
@@ -349,7 +349,7 @@ export default function Results({
   return (
     <>
       {/* The answer, as a person would ask it. */}
-      <Part title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${qty(report.swapsInYear)} swaps${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
+      <Part title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${count(report.swapsInYear, "swap")}${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
         <Card padding={6} elevation="low">
           <VStack gap={5}>
             {t.totalTaxInr > 0 && estimating ? (

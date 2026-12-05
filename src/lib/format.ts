@@ -10,6 +10,8 @@ export const inrShort = (n: number) => (Math.abs(Math.round(n)) >= 100_000 ? inr
 /** ₹1,23,456.78 */
 export const inr2 = (n: number) => inrFmt2.format(Math.round(n * 100) / 100 || 0);
 export const qty = (n: number) => numFmt.format(n);
+/** "1 swap", "1,332 swaps" */
+export const count = (n: number, word: string) => `${qty(n)} ${word}${n === 1 ? "" : "s"}`;
 const compactFmt = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 2 });
 const smallFmt = new Intl.NumberFormat("en-IN", { maximumSignificantDigits: 4 });
 /** Short token amounts for tables: 26.2L, 1.3Cr, 1,074.7, 0.1398 */

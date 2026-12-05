@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { ImageResponse } from "next/og";
-import { inr, qty, shortAddr } from "@/lib/format";
+import { count, inr, qty, shortAddr } from "@/lib/format";
 import { cardIsSigned } from "@/lib/actions";
 import { CREDIT_TEXT } from "@/lib/credit";
 
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
             <div style={{ fontSize: tax! > 0 ? (wide ? 110 : 84) : 60, fontWeight: 700, lineHeight: 1.05 }}>{tax! > 0 ? inr(tax!) : swaps ? "No tax due" : "No swaps found"}</div>
             {swaps! > 0 && (
               <div style={{ fontSize: 28, color: "#b8b0a4" }}>
-                {tax! > 0 ? `30% of ${inr(gains!)} in gains, plus 4%, from ${qty(swaps!)} swaps` : `${qty(swaps!)} swaps, none at a gain`}
+                {tax! > 0 ? `30% of ${inr(gains!)} in gains, plus 4%, from ${count(swaps!, "swap")}` : swaps === 1 ? "1 swap, not at a gain" : `${qty(swaps!)} swaps, none at a gain`}
               </div>
             )}
           </div>
