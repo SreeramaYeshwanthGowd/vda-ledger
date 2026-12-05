@@ -44,11 +44,78 @@ export interface Built {
   failedMints: number;
 }
 
+/** All the answer card needs from a finished report: small enough to keep in a shared store. */
+export interface CardSummary {
+  totals: TaxReport["totals"];
+  swapsInYear: number;
+  estimated: boolean;
+  failedMints: number;
+  /** when the report was finished (ISO) */
+  at: string;
+}
+
+export const summarize = ({ report, estimated, failedMints }: Built): CardSummary => ({
+  totals: report.totals,
+  swapsInYear: report.swapsInYear,
+  estimated,
+  failedMints,
+  at: new Date().toISOString(),
+});
+
+/** Finished results are kept this long, so "Check again" (on any server instance) answers at once. */
+export const RESULT_TTL_MS = 10 * 60_000;
+
+/** Where finished results are kept: Upstash when it's set up (shared by every instance), else this instance's memory. */
+export interface ResultStore {
+  get(key: string): Promise<CardSummary | null>;
+  set(key: string, value: CardSummary): Promise<void>;
+}
+
+/** This instance's memory, for RESULT_TTL_MS; at most 500 results, the oldest making room. */
+export function memoryStore(): ResultStore {
+  const items = new Map<string, { until: number; value: CardSummary }>();
+  return {
+    async get(key) {
+      const hit = items.get(key);
+      if (!hit || Date.now() >= hit.until) {
+        items.delete(key);
+        return null;
+      }
+      return hit.value;
+    },
+    async set(key, value) {
+      items.delete(key);
+      if (items.size >= 500) items.delete(items.keys().next().value!);
+      items.set(key, { until: Date.now() + RESULT_TTL_MS, value });
+    },
+  };
+}
+
+export type Press = { kind: "result"; summary: CardSummary } | { kind: "working"; work: Promise<unknown> };
+
+/**
+ * One press of the blink: a finished result from the store if there is one, else the report (joining a run already
+ * going on this instance), waited for up to `budgetMs`. A finished report is stored before it's shown, so a press that
+ * timed out leaves its result for the next press. Never a figure from anything but a finished report.
+ */
+export async function press(key: string, runs: Map<string, Promise<CardSummary>>, store: ResultStore, build: () => Promise<Built>, budgetMs: number): Promise<Press> {
+  const stored = await store.get(key).catch(() => null);
+  if (stored) return { kind: "result", summary: stored };
+  const work = shared(runs, key, async () => {
+    const summary = summarize(await build());
+    await store.set(key, summary).catch(() => undefined);
+    return summary;
+  });
+  const done = await within(work, budgetMs);
+  return done === TIMED_OUT ? { kind: "working", work: work.then(() => undefined, () => undefined) } : { kind: "result", summary: done };
+}
+
 const openLink = (fy: string, label: string) => ({ type: "external-link" as const, label, href: `/api/actions/tax/open?fy=${fy}` });
 
-/** The answer card. Every figure on it comes straight from the report. */
-export async function resultAction(origin: string, fy: string, { report, estimated, failedMints }: Built): Promise<Action> {
-  const t = report.totals;
+/** The answer card. Every figure on it comes straight from a finished report. */
+export async function resultAction(origin: string, fy: string, from: Built | CardSummary): Promise<Action> {
+  const { totals: t, swapsInYear, estimated, failedMints } = "report" in from ? summarize(from) : from;
+  const report = { swapsInYear };
   const open = openLink(fy, "See every swap and download for ITR");
   if (report.swapsInYear === 0) {
     return {

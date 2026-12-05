@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { resultAction, workingAction, type Built } from "../blink";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUDGET_MS, memoryStore, press, RESULT_TTL_MS, resultAction, workingAction, type Built, type CardSummary } from "../blink";
+
+afterEach(() => vi.useRealTimers());
 import { computeReport, type Estimates, type ManualCost, type RateSeries, type Swap } from "../tax";
 
 // Golden fixtures for the blink's cards: exact title, description and links for hand-worked reports.
@@ -89,6 +91,46 @@ describe("golden: blink cards", () => {
     const loss = await resultAction(ORIGIN, FY, built([swap("2026-06-01T00:00:00Z", ["JUP", 10, 5], ["USDC", 50, 1])], [{ mint: "JUP", inrPerToken: 500 }]));
     expect(loss.title).toBe("No tax due on your swaps in FY 2026-27");
     expect(loss.description).toBe(`Your swap made no gain. It still goes in your return, with income of ₹0. ${END}`);
+  });
+
+  it("F9: a slow first press says 'still reading'; the finished result is kept, so the next press anywhere gets it", async () => {
+    vi.useFakeTimers();
+    const store = memoryStore();
+    let finish!: (b: Built) => void;
+    const build = vi.fn(() => new Promise<Built>((r) => (finish = r)));
+    const key = `W:${FY}`;
+
+    // Press 1 on instance A: the report takes longer than the budget.
+    const first = press(key, new Map(), store, build, BUDGET_MS);
+    await vi.advanceTimersByTimeAsync(BUDGET_MS);
+    const p1 = await first;
+    expect(p1.kind).toBe("working");
+    expect((await workingAction(ORIGIN, FY)).title).toBe("Still reading this wallet's swaps");
+
+    // The work finishes after the answer; the result is stored with when it was worked out.
+    finish(built([swap("2026-05-01T10:00:00Z", ["USDC", 100, 1], ["BONK", 1000, 0.1]), swap("2026-06-01T10:00:00Z", ["BONK", 1000, 0.25], ["USDC", 250, 1])]));
+    await (p1 as { work: Promise<unknown> }).work;
+
+    // Press 2 on instance B (its own, empty map of runs): the stored result, at once, and the report isn't built again.
+    const p2 = await press(key, new Map(), store, build, BUDGET_MS);
+    expect(p2.kind).toBe("result");
+    const card = await resultAction(ORIGIN, FY, (p2 as { summary: CardSummary }).summary);
+    expect(card.title).toBe("You owe about ₹6,240 for FY 2026-27");
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("F9: a stored result is used for 10 minutes, then worked out again", async () => {
+    vi.useFakeTimers();
+    const store = memoryStore();
+    const build = vi.fn(async () => built([]));
+    await press("k", new Map(), store, build, BUDGET_MS);
+    vi.advanceTimersByTime(RESULT_TTL_MS - 1);
+    await press("k", new Map(), store, build, BUDGET_MS);
+    expect(build).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await press("k", new Map(), store, build, BUDGET_MS);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(RESULT_TTL_MS).toBe(600_000);
   });
 
   it("never a figure before the full report: the still-reading card has no rupees and no numbers", async () => {

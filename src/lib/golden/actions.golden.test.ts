@@ -9,6 +9,8 @@ vi.mock("server-only", () => ({}));
 const buildReport = vi.fn();
 vi.mock("@/lib/report-data", async () => ({ isAddress: (await import("@/lib/address")).isAddress, buildReport: (...a: unknown[]) => buildReport(...a) }));
 vi.mock("@/lib/stats", () => ({ recordReport: vi.fn(async () => {}) }));
+// No result kept between cases: each press works the report out (the store itself is pinned in blink/result-store goldens).
+vi.mock("@/lib/result-store", () => ({ resultStore: { get: async () => null, set: async () => {} } }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }));
 
 const { GET, POST, OPTIONS } = await import("@/app/api/actions/tax/route");

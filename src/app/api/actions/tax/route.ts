@@ -1,7 +1,8 @@
 import { after, type NextRequest } from "next/server";
 import { recordReport } from "@/lib/stats";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
-import { BUDGET_MS, resultAction, shared, TIMED_OUT, within, workingAction, type Built } from "@/lib/blink";
+import { BUDGET_MS, press, resultAction, workingAction, type CardSummary } from "@/lib/blink";
+import { resultStore } from "@/lib/result-store";
 import { CoingeckoError } from "@/lib/coingecko";
 import { fyOptions } from "@/lib/format";
 import { rateLimited } from "@/lib/ratelimit";
@@ -11,8 +12,9 @@ import { fyError, fyOf } from "@/lib/tax";
 // The report can keep running after a "still working" answer (see below), up to Vercel's limit.
 export const maxDuration = 60;
 
-// Reports being worked out on this instance, by wallet and year, so pressing again joins the run.
-const runs = new Map<string, Promise<Built>>();
+// Reports being worked out on this instance, by wallet and year, so pressing again joins the run. Finished ones go
+// to resultStore (shared across instances when Upstash is set up) for 10 minutes.
+const runs = new Map<string, Promise<CardSummary>>();
 
 /**
  * The blink. GET shows the card; POST { account } works out that wallet's tax for the year in
@@ -56,15 +58,14 @@ export async function POST(req: NextRequest) {
   if (rateLimited(req, "blink")) return actionError("Too many checks from this network. Try again in an hour.", 429);
 
   try {
-    const work = shared(runs, `${account}:${fy}`, () => buildReport([account], fy));
-    const built = await within(work, BUDGET_MS);
-    if (built === TIMED_OUT) {
-      // Keep this instance working until the report is done, so "Check again" finds it ready or nearly.
-      after(() => work.then(() => undefined, () => undefined));
+    const pressed = await press(`${account}:${fy}`, runs, resultStore, () => buildReport([account], fy), BUDGET_MS);
+    if (pressed.kind === "working") {
+      // Keep this instance working until the report is done and stored, so "Check again" finds it on any instance.
+      after(() => pressed.work);
       return actionJson({ type: "post", links: { next: { type: "inline", action: await workingAction(origin, fy) } } });
     }
     after(() => recordReport("blink", [account]));
-    return actionJson({ type: "post", links: { next: { type: "inline", action: await resultAction(origin, fy, built) } } });
+    return actionJson({ type: "post", links: { next: { type: "inline", action: await resultAction(origin, fy, pressed.summary) } } });
   } catch (e) {
     console.error(e);
     const busy = e instanceof CoingeckoError && e.status === 429;
