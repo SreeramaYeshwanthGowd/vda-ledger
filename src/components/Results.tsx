@@ -104,6 +104,29 @@ function Part({ title, hint, children }: { title: string; hint: string; children
   );
 }
 
+/** A banner that starts as one line and opens from its title as well as its chevron. */
+function FoldBanner({ status, title, children }: { status: "info" | "warning"; title: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Banner
+      status={status}
+      collapsible={{ isOpen: open, onOpenChange: setOpen }}
+      title={
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          style={{ font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" }}
+        >
+          {title}
+        </button>
+      }
+    >
+      {children}
+    </Banner>
+  );
+}
+
 /** "If you sold everything you hold today": live prices against the purchases not yet sold. */
 function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number }) {
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -369,6 +392,8 @@ export default function Results({
       <Part title="Your answer" hint={`FY ${report.fy} · ${wallets.map(shortAddr).join(", ")} · ${count(report.swapsInYear, "swap")}${isCurrentYear ? ` up to ${niceDate(coveredTo)}` : ""}`}>
         <Card padding={6} elevation="low">
           <VStack gap={5}>
+            {/* Announced to screen readers when it changes: from "Working out what you paid…" to the answer. */}
+            <div aria-live="polite">
             {t.totalTaxInr > 0 && estimating ? (
               // Until estimates arrive, tokens with no visible purchase count at ₹0 cost: a ceiling that can be far above the
               // answer (₹7,301 vs ₹71 on the casual sample), so no figure is shown until the real one is ready.
@@ -454,6 +479,7 @@ export default function Results({
                 </Text>
               </VStack>
             )}
+            </div>
             {/* While prices are looked up these would be the ₹0-cost ceiling dressed as the answer: wait for the real ones. */}
             {!noSwaps && !(estimating && t.totalTaxInr > 0) && (
               <Grid columns={{ minWidth: 170, repeat: "fit" }} gap={3}>
@@ -504,7 +530,7 @@ export default function Results({
         {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} />}
 
         {report.unknownCost.length > 0 && !estimating && (
-          <Banner
+          <FoldBanner
             status={stillUnknown > 0 ? "warning" : "info"}
             title={
               kinds.length > 1
@@ -653,12 +679,12 @@ export default function Results({
                 </HStack>
               )}
             </VStack>
-          </Banner>
+          </FoldBanner>
         )}
 
         {checks.length > 0 && (
           // One line until opened, so a newcomer sees the answer first and the data notes on request.
-          <Banner status="warning" title={`Things to check about the data (${checks.length})`}>
+          <FoldBanner status="warning" title={`Things to check about the data (${checks.length})`}>
             <VStack gap={1} padding={4}>
               {checks.map((w) => (
                 <Text key={w} type="supporting">
@@ -666,7 +692,7 @@ export default function Results({
                 </Text>
               ))}
             </VStack>
-          </Banner>
+          </FoldBanner>
         )}
       </Part>
 
@@ -840,11 +866,15 @@ export default function Results({
   );
 }
 
+// Named for a screen reader as well as seen: "SOL swap on 1 Jun 2026 on Solscan", with the visible word kept in the name.
 const swapLink = (n: TreeNode) => (
-  <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink>
+  <Link href={`https://solscan.io/tx/${n.txHash}`} isExternalLink aria-label={`${n.symbol} swap on ${niceDate(n.transferredOn!)} on Solscan (opens in new tab)`}>
     Swap
   </Link>
 );
+
+/** What the breakdown's expand buttons are called: "Expand SOL", "Expand SOL sale on 1 Jun 2026". */
+const rowLabel = (n: TreeNode) => (n.level === "token" ? n.symbol : n.level === "sale" ? `${n.symbol} sale on ${niceDate(n.transferredOn!)}` : n.label);
 
 /**
  * The breakdown's columns. A phone gets three: what was sold (with the Solscan link under the date),
@@ -945,7 +975,7 @@ function columnsFor(narrow: boolean) {
       n.level === "sale" && n.txHash ? (
         swapLink(n)
       ) : n.level === "token" ? (
-        <Link href={`https://solscan.io/token/${n.mint}`} isExternalLink color="secondary">
+        <Link href={`https://solscan.io/token/${n.mint}`} isExternalLink color="secondary" aria-label={`${n.symbol} token on Solscan (opens in new tab)`}>
           Token
         </Link>
       ) : null,
@@ -957,6 +987,6 @@ function TreeTable({ data }: { data: TreeNode[] }) {
   const narrow = useMediaQuery("(max-width: 639px)");
   const columns = useMemo(() => columnsFor(narrow), [narrow]);
   const { visibleData, treeConfig } = useTableTreeState<TreeNode>({ data, idKey: "id" });
-  const tree = useTableTreeData({ ...treeConfig, hasExpandAllControl: true });
+  const tree = useTableTreeData({ ...treeConfig, hasExpandAllControl: true, getRowLabel: rowLabel });
   return <Table data={visibleData} columns={columns} idKey="id" hasHover density="compact" plugins={{ tree }} />;
 }

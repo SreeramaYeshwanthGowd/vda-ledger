@@ -5,6 +5,8 @@ export interface TreeNode extends Record<string, unknown> {
   id: string;
   level: "token" | "sale" | "lot";
   label: string;
+  /** the token's symbol, on every level, for names like "Expand SOL" */
+  symbol: string;
   mint: string;
   sales: number;
   amount: number;
@@ -44,6 +46,7 @@ function lotNode(r: VdaRow, i: number): TreeNode {
     level: "lot",
     label:
       r.costSource === "unknown" ? "Unknown purchase" : r.costSource === "manual" ? "Your entered cost" : r.costSource === "estimate" ? "Estimated cost" : "Bought",
+    symbol: r.symbol,
     mint: r.mint,
     sales: 1,
     amount: r.amount,
@@ -81,6 +84,7 @@ export function buildTree(report: TaxReport): TreeNode[] {
         id: `${mint}:${swapId}`,
         level: "sale",
         label: `Sold ${first.transferredOn}`,
+        symbol: first.symbol,
         mint,
         sales: 1,
         amount: s.amount,
@@ -102,6 +106,7 @@ export function buildTree(report: TaxReport): TreeNode[] {
       id: mint,
       level: "token",
       label: rows[0].symbol,
+      symbol: rows[0].symbol,
       mint,
       sales: sales.length,
       amount: t.amount,
