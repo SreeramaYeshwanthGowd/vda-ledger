@@ -14,6 +14,8 @@ India taxes crypto in a blunt way: 30% on every gain (plus 4% cess), every token
 
 This does that work for you. It reads every swap the wallet made, values each at its execution price, converts it to rupees at that day's rate, matches costs first-in-first-out and applies the rules.
 
+**Why not KoinX or Koinly?** They also read Solana wallets and produce Schedule VDA ([KoinX's own comparison](https://www.koinx.com/blog/koinx-vs-koinly)), and they cover exchanges, which this doesn't. VDA Ledger is the quick, no-account check for someone who trades on Solana apps: paste an address and the answer is there in seconds, with no sign-up or upload. It says how much of the tax rests on an estimated purchase price, re-reads broken swaps from the chain, and gives you a wallet-signed proof of the file and a blink you can share.
+
 ![The answer for the busy sample wallet: about ₹5,72,308 owed even though its swaps lost ₹32,99,883 overall, split into certain, estimated and ₹0-cost parts](docs/screenshots/2-answer.jpg)
 
 ## What you get
@@ -32,7 +34,7 @@ There are two sample-wallet buttons on the start page, so you can try it without
 
 ## How Coingecko API is used
 
-Every number comes from Coingecko. All calls go through the server, so the key never reaches the browser.
+Every price and exchange rate in the report comes from Coingecko, and so does the list of swaps itself. Two things come from Solana instead: the amounts of the swaps whose feed legs look broken (re-read from the transaction, see "Checking the numbers"), and the balances the wallet holds now. All Coingecko calls go through the server, so the key never reaches the browser.
 
 | Endpoint | Used for |
 |---|---|
@@ -97,7 +99,7 @@ That's section 115BBH of the Income-tax Act 1961, which carries over into the 20
 
 ## Limits
 
-- **What's covered.** Swaps in Solana trading apps, as Coingecko's wallet-trades feed lists them. Not covered yet: exchange trades, tokens sent to other people (payments, gifts), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high incomes. The app says the same under every report.
+- **What's covered.** Swaps in Solana trading apps, as Coingecko's wallet-trades feed lists them. Not covered yet: exchange trades, tokens sent out of the wallet (to other people, or to an exchange and sold there: those tokens' purchases stay in the queue, so a later sale here can be matched to them), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high incomes. The app says the same under every report.
 - **Speed.** A wallet's first look reads every swap from Coingecko: 5 to 15 seconds for most wallets, up to about 30 for one with thousands of swaps. Repeat runs take a few seconds, because what was read is cached in the server's memory.
 - **The blink waits at most 15 seconds.** Wallets spin while a blink works, so a press answers within 15 s, with the figure or a "Still reading this wallet's swaps" card that shows no figure and offers Check again. The report keeps running after that answer (Next's `after()`), but only until Vercel stops the function, 60 s after the press (`maxDuration` in `src/app/api/actions/tax/route.ts`). The busy sample takes 12 to 26 s cold, so it finishes within one press. A wallet that needs longer than 60 s can't: what was read stays cached on that server instance, so a later press is quicker if it reaches the same instance, but on a fresh one it starts over. Each Coingecko call gives up after 15 s and each Helius call after 20 s, and both are retried, so a hung connection can't hold a run on its own. Solana RPC calls (what the wallet holds now, proof lookups, the blockhash for signing) also give up after 15 s but aren't retried: you see an error and can try again. The website splits the work into two requests, so it has more room.
 - **Per instance.** Rate limits (30 requests an hour per network, for each API route), the response cache and the blink's in-progress runs live in each server instance's memory, so on Vercel they apply per instance, not across all of them.
@@ -193,7 +195,7 @@ flowchart LR
 | Container | Where |
 |---|---|
 | Website | `src/app/page.tsx`, `src/components/*` |
-| API routes | `/api/report`, `/api/estimate`, `/api/share`, `/api/solana`, `/api/stats/proof` |
+| API routes | `/api/report`, `/api/estimate`, `/api/holdings`, `/api/share`, `/api/solana`, `/api/stats/proof` |
 | Telegram bot | `/api/telegram` |
 | Solana Action | `/api/actions/tax`, `/actions.json` |
 | Report pipeline | `src/lib/report-data.ts` |
@@ -243,7 +245,10 @@ Only the Coingecko key is required:
 | `SOLANA_RPC_URL` | Your own RPC for `/verify` and the memo transaction. Default: Helius when its key is set, else the public mainnet RPC. |
 | `TELEGRAM_BOT_TOKEN` | The bot's webhook at `/api/telegram`. Point the bot's webhook there with `secret_token` set to `webhookSecret()` from `src/lib/telegram.ts`. |
 | `RATE_LIMIT_PER_HOUR` | Requests per IP per hour, for each API route. Default 30. |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis for the `/stats` usage page. Without them nothing is counted. |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis for the `/stats` usage page. Without them nothing is counted. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too. |
+| `CARD_SECRET` | Key for signing result cards and share links. Default: derived from `COINGECKO_API_KEY`. Set it if you'd rather the two differ. |
+| `TELEGRAM_BOT_USERNAME` | The bot's username, for its share links. Default `vdaledger_bot`. |
+| `COINGECKO_API_BASE` | Coingecko's API address. Default `https://pro-api.coingecko.com/api/v3`. |
 
 Tests and a production build:
 

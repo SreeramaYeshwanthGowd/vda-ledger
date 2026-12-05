@@ -59,4 +59,4 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 **Show:** the closing card (logo, live link, @vdaledger_bot). GitHub's diagram viewer doesn't render in the recorder, so the card stands in for the README diagram.
 
-**Say:** "Coingecko data behind every number. Solana to check it, and prove it. This is VDA Ledger: your Solana trades, ready for advance tax and for your return."
+**Say:** "Coingecko prices behind every rupee. Solana to check it, and prove it. This is VDA Ledger: your Solana trades, ready for advance tax and for your return."
