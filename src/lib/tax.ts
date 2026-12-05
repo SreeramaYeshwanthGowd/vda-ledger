@@ -546,6 +546,15 @@ export function nextAdvanceTax(fy: string, totalTaxInr: number, now = new Date()
   return advanceTaxSchedule(fy, totalTaxInr).find((i) => i.due >= today) ?? null;
 }
 
+/** Whole rupees still to pay by an instalment's date, after what's already been paid; never below 0. */
+export function advanceTaxLeft(next: { cumulativeInr: number }, paidInr: number): number {
+  return Math.max(0, Math.round(next.cumulativeInr - Math.max(0, paidInr || 0)));
+}
+
+/** Total income over ₹50 lakh carries a surcharge on the tax (not worked out here). Crypto gains alone at that level: say so. */
+export const SURCHARGE_FROM_INR = 5_000_000;
+export const surchargeMayApply = (incomeInr: number) => incomeInr >= SURCHARGE_FROM_INR;
+
 /** Advance tax instalments for the current year: cumulative share due by each date. */
 export function advanceTaxSchedule(fy: string, totalTaxInr: number) {
   const y = Number(fy.slice(0, 4));

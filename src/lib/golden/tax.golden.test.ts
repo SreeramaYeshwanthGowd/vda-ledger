@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import golden from "./tax.golden.json";
-import { advanceTaxSchedule, computeReport, nextAdvanceTax, toEfilingCsv, type Estimates, type ManualCost, type RateSeries, type Swap } from "../tax";
+import { advanceTaxLeft, advanceTaxSchedule, computeReport, nextAdvanceTax, surchargeMayApply, toEfilingCsv, type Estimates, type ManualCost, type RateSeries, type Swap } from "../tax";
 
 // Golden fixtures for the tax engine: inputs and expected outputs worked out by hand from the law and the
 // form (see each case's `why`), not copied from the code. A case marked `todo` names the build item that
@@ -107,6 +107,20 @@ describe("golden: advance tax (s.208, s.211)", () => {
     expect(nextAdvanceTax("2026-27", 9999.99, now)).toBeNull();
     expect(nextAdvanceTax("2026-27", 10000, now)).toEqual({ due: "2026-12-15", share: 0.75, cumulativeInr: 7500 });
     expect(nextAdvanceTax("2025-26", 50000, now)).toBeNull();
+  });
+
+  it("takes off what's already paid (F10): ₹5,72,339 of tax, ₹2,00,000 paid -> ₹2,29,254 still to pay by 15 Dec", () => {
+    // 75% of 5,72,339 = 4,29,254.25 due by 15 Dec; less 2,00,000 paid = 2,29,254.
+    const next = nextAdvanceTax("2026-27", 572339, new Date("2026-12-05T06:00:00Z"))!;
+    expect(next.due).toBe("2026-12-15");
+    expect(advanceTaxLeft(next, 200000)).toBe(229254);
+    expect(advanceTaxLeft(next, 0)).toBe(429254);
+    expect(advanceTaxLeft(next, 500000)).toBe(0);
+  });
+
+  it("says a surcharge may apply from ₹50 lakh of taxable gains (F10)", () => {
+    expect(surchargeMayApply(5_000_000)).toBe(true);
+    expect(surchargeMayApply(4_999_999)).toBe(false);
   });
 
   it("goes by the date in India: 15 Dec is due until midnight IST, then 15 Mar is next, then nothing", () => {

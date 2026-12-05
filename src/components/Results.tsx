@@ -18,7 +18,7 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import type { ISODateString } from "@astryxdesign/core/Calendar";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { fyOf, nextAdvanceTax, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
+import { advanceTaxLeft, fyOf, nextAdvanceTax, surchargeMayApply, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
 import { count, inr, inr2, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
@@ -323,6 +323,8 @@ export default function Results({
   const needsPrice = [...report.unknownCost].sort((a, b) => first(b) - first(a));
   // Per token: how the user is typing the price ("Total paid" by default), and a per-token price held back to ask about.
   const [units, setUnits] = useState<Record<string, PriceUnit>>({});
+  // Advance tax the user says they've already paid this year, to show what's left by the next date.
+  const [paid, setPaid] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<{ mint: string; value: number } | null>(null);
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
   const undated = report.rows.filter((r) => !r.acquiredOn).length;
@@ -402,6 +404,12 @@ export default function Results({
                     {parts.zeroCost >= 1 && <Badge variant="warning" label={`${inr(parts.zeroCost)} from tokens counted at ₹0 cost`} />}
                   </HStack>
                 )}
+                {surchargeMayApply(t.incomeInr) && (
+                  <Text color="secondary">
+                    With ₹50 lakh or more in taxable gains, a surcharge on the tax may apply on top of this (10% or more, depending on your total income). It isn&apos;t
+                    included here: ask your CA.
+                  </Text>
+                )}
                 {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && (
                   <Text color="secondary">
                     Counting every token we can&apos;t trace at ₹0 cost, the strictest reading, it would be {inr(strictTaxInr)}.
@@ -465,14 +473,32 @@ export default function Results({
         {/* While estimates load, the figures below would still count every untraced token at ₹0 and say
             it had "no price", which isn't known yet. Wait for the real figures. */}
         {nextInstalment && t.totalTaxInr > 0 && !estimating && (
-          <Banner
-            status="info"
-            title={`Advance tax: next instalment due ${niceDate(nextInstalment.due)}`}
-            description={`If your total tax for the year is ₹10,000 or more, you pay it in instalments. By ${niceDate(nextInstalment.due)}, ${Math.round(
-              nextInstalment.share * 100,
-            )}% of the year's tax should be paid. For these swaps alone that is ${inr(nextInstalment.cumulativeInr)}, less anything you've already paid.`}
-            collapsible={false}
-          />
+          <Banner status="info" title={`Advance tax: next instalment due ${niceDate(nextInstalment.due)}`} collapsible={false}>
+            <VStack gap={3} padding={4}>
+              <Text>
+                If your total tax for the year is ₹10,000 or more, you pay it in instalments. By {niceDate(nextInstalment.due)},{" "}
+                {Math.round(nextInstalment.share * 100)}% of the year&apos;s tax should be paid: for these swaps alone, {inr(nextInstalment.cumulativeInr)}.
+              </Text>
+              <HStack gap={4} vAlign="end" wrap="wrap">
+                <NumberInput
+                  label="Advance tax already paid for these swaps"
+                  value={paid}
+                  onChange={(v) => setPaid(v)}
+                  min={0}
+                  step={null}
+                  units="₹"
+                  placeholder="0"
+                  width={260}
+                  hasClear
+                />
+                <Text weight="semibold" hasTabularNumbers>
+                  {advanceTaxLeft(nextInstalment, paid ?? 0) > 0
+                    ? `${inr(advanceTaxLeft(nextInstalment, paid ?? 0))} still to pay by ${niceDate(nextInstalment.due)}`
+                    : `Nothing more to pay by ${niceDate(nextInstalment.due)}`}
+                </Text>
+              </HStack>
+            </VStack>
+          </Banner>
         )}
 
         {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} />}
