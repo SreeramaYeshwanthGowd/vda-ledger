@@ -39,14 +39,14 @@ describe("golden R1-6: the answer's wording", () => {
   it("₹71, all of it from estimated prices: no '₹0 certain' badge", () => {
     // incomeFromEstimatedCostInr 228 x 0.312 = 71.1 -> 71: estimated 71, certain 0.
     const parts = taxParts({ totalTaxInr: 71, incomeFromUnknownCostInr: 0, incomeFromEstimatedCostInr: 228 } as never);
-    expect(answerBadges(parts)).toEqual([{ variant: "info", label: "₹71 from estimated purchase prices" }]);
+    expect(answerBadges(parts)).toEqual([{ variant: "blue", label: "₹71 from estimated purchase prices" }]);
   });
 
   it("the busy sample's three parts (5 Dec): each badge, certain first", () => {
     expect(answerBadges({ total: 572342, certain: 397317, estimated: 170913, zeroCost: 4112 })).toEqual([
-      { variant: "success", label: "₹3,97,317 certain" },
-      { variant: "info", label: "₹1,70,913 from estimated purchase prices" },
-      { variant: "warning", label: "₹4,112 from tokens counted at ₹0 cost" },
+      { variant: "green", label: "₹3,97,317 certain" },
+      { variant: "blue", label: "₹1,70,913 from estimated purchase prices" },
+      { variant: "yellow", label: "₹4,112 from tokens counted at ₹0 cost" },
     ]);
     expect(answerBadges({ total: 100, certain: 100, estimated: 0, zeroCost: 0 })).toEqual([]); // all certain: no badges
   });

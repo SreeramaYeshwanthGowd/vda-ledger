@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
+import { Stack } from "@astryxdesign/core/Stack";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -137,6 +138,7 @@ function SoldToday({ result, data, taxSoFar, usdInr }: { result: IfSoldToday; da
   const untraced = result.incomeFromUnknownCostInr > 0;
   // Everything held came in that way (say, coins moved in from an exchange): lead with what we can't see, not a scary figure.
   const allUntraced = allHeldUntraced(result);
+  const narrow = useMediaQuery("(max-width: 639px)");
   return (
     <Card padding={6} elevation="low">
       <VStack gap={4}>
@@ -167,10 +169,11 @@ function SoldToday({ result, data, taxSoFar, usdInr }: { result: IfSoldToday; da
           </Grid>
         )}
         {result.extraTaxInr > 0 && (
-          // Every holding is on a line (the small ones together), so the lines add up to the tiles above.
-          <VStack gap={1}>
+          // Every holding is on a line (the small ones together), so the lines add up to the tiles above. On a phone each
+          // holding is the name, then its figures under it, the same for every holding.
+          <VStack gap={narrow ? 3 : 1}>
             {result.lines.map((l) => (
-              <HStack key={l.symbol ?? "other"} gap={2} wrap="wrap">
+              <Stack key={l.symbol ?? "other"} direction={narrow ? "vertical" : "horizontal"} gap={narrow ? 0.5 : 2} wrap="wrap">
                 <Text weight="semibold">
                   {l.symbol ??
                     (l.allSmall
@@ -181,10 +184,13 @@ function SoldToday({ result, data, taxSoFar, usdInr }: { result: IfSoldToday; da
                   worth {inr(l.valueInr)} · {l.incomeInr > 0 ? `gain ${inr(l.incomeInr)} · ${inr(l.extraTaxInr)} more tax` : "no gain"}
                 </Text>
                 {/* From Coingecko's pool reserves: a holding this big next to its market wouldn't fetch today's price. */}
+                {/* Text in the warning colour, allowed to wrap: a pill would cut it short on a phone. */}
                 {l.mint && liquidityNote(l.valueInr, data.reserveUsd?.[l.mint], usdInr) && (
-                  <Badge variant="warning" label={liquidityNote(l.valueInr, data.reserveUsd?.[l.mint], usdInr)!} />
+                  <Text type="supporting" style={{ color: "var(--color-text-warning)" }}>
+                    {liquidityNote(l.valueInr, data.reserveUsd?.[l.mint], usdInr)}
+                  </Text>
                 )}
-              </HStack>
+              </Stack>
             ))}
           </VStack>
         )}
@@ -411,7 +417,7 @@ export default function Results({
                 <Heading level={3} type="display-2">
                   Working out what you paid…
                 </Heading>
-                <Text type="large" color="secondary">
+                <Text type="large" weight="normal" color="secondary">
                   Some tokens came into this wallet without a swap we can see, so we&apos;re looking up their market prices to estimate what you paid. Your tax shows
                   here in a few more seconds.
                 </Text>
@@ -422,11 +428,11 @@ export default function Results({
                 <Heading level={3} type="display-2">
                   You owe about {inr(t.totalTaxInr)}
                 </Heading>
-                <Text type="large" color="secondary">
+                <Text type="large" weight="normal" color="secondary">
                   That is 30% of {inr(t.incomeInr)} in taxable gains, plus a 4% cess (a small extra tax on the tax) of {inr(t.cessInr)}.
                 </Text>
                 {t.ignoredLossInr < 0 && (
-                  <Text type="large" color="secondary">
+                  <Text type="large" weight="normal" color="secondary">
                     {net < 0
                       ? `Overall these swaps lost ${inr(-net)}, and the tax is still due: Indian law taxes each gain on its own, and a loss can't be set against it or carried to next year.`
                       : `Your ${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law taxes each gain on its own. If they could, the taxable gain would be ${inr(net)}.`}
@@ -454,7 +460,7 @@ export default function Results({
                 <Heading level={3} type="display-2">
                   No swaps in FY {report.fy}
                 </Heading>
-                <Text type="large" color="secondary">
+                <Text type="large" weight="normal" color="secondary">
                   {wallets.length > 1 ? "These wallets" : "This wallet"} made no swaps in Solana trading apps{" "}
                   {isCurrentYear ? `from 1 Apr ${report.fy.slice(0, 4)} to ${niceDate(coveredTo)}` : `in FY ${report.fy}`}, so there&apos;s no tax to work out here.
                 </Text>
@@ -481,7 +487,7 @@ export default function Results({
                 <Heading level={3} type="display-2">
                   No tax due on these swaps
                 </Heading>
-                <Text type="large" color="secondary">
+                <Text type="large" weight="normal" color="secondary">
                   None of your swaps this year made a gain. They still go in Schedule VDA, with income of ₹0.
                 </Text>
               </VStack>
@@ -521,7 +527,7 @@ export default function Results({
                   step={null}
                   units="₹"
                   placeholder="0"
-                  width={260}
+                  width={320}
                   hasClear
                 />
                 <Text weight="semibold" hasTabularNumbers>
@@ -956,10 +962,11 @@ function columnsFor(narrow: boolean, images: Record<string, string>) {
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Text maxLines={lines}>Sold {niceDate(n.transferredOn!)}</Text>
             {narrow && n.txHash && swapLink(n)}
+            {/* Flags on the same line, so a flagged sale is no taller than its neighbours. */}
+            {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
+            {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
+            {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
           </HStack>
-          {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
-          {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
-          {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
           {/* A phone has no Cost column: the cost goes under the sale, so sold-for minus cost can still be checked. */}
           {narrow && (
             <Text type="supporting" color="secondary" hasTabularNumbers>

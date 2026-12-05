@@ -8,14 +8,15 @@ type Parts = ReturnType<typeof taxParts>;
 
 /**
  * The badges under the headline: how much of it is certain, from estimated prices, and from tokens at ₹0 cost. Only
- * parts of a rupee or more, and none when it's all certain; never a "₹0 certain" badge.
+ * parts of a rupee or more, and none when it's all certain; never a "₹0 certain" badge. Tinted, not solid, so they don't
+ * compete with the orange tax tile (unslop R4).
  */
-export function answerBadges(p: Parts): { variant: "success" | "info" | "warning"; label: string }[] {
+export function answerBadges(p: Parts): { variant: "green" | "blue" | "yellow"; label: string }[] {
   if (p.estimated < 1 && p.zeroCost < 1) return [];
   return [
-    ...(p.certain >= 1 ? [{ variant: "success" as const, label: `${inr(p.certain)} certain` }] : []),
-    ...(p.estimated >= 1 ? [{ variant: "info" as const, label: `${inr(p.estimated)} from estimated purchase prices` }] : []),
-    ...(p.zeroCost >= 1 ? [{ variant: "warning" as const, label: `${inr(p.zeroCost)} from tokens counted at ₹0 cost` }] : []),
+    ...(p.certain >= 1 ? [{ variant: "green" as const, label: `${inr(p.certain)} certain` }] : []),
+    ...(p.estimated >= 1 ? [{ variant: "blue" as const, label: `${inr(p.estimated)} from estimated purchase prices` }] : []),
+    ...(p.zeroCost >= 1 ? [{ variant: "yellow" as const, label: `${inr(p.zeroCost)} from tokens counted at ₹0 cost` }] : []),
   ];
 }
 
