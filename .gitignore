@@ -44,3 +44,5 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/docs/judging/unslop-2026-12-05/shots-after-preview/
+/docs/judging/unslop-2026-12-05/shots-after-prod/
