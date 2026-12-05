@@ -19,19 +19,38 @@ export const statsEnabled = () => !!(URL_ && TOKEN);
 
 type Cmd = (string | number)[];
 
+/** A store call that takes longer is given up (as if there were no store): counting must never hold a request (R1-8). */
+const STORE_DEADLINE_MS = 3_000;
+
 async function pipeline(cmds: Cmd[]): Promise<unknown[] | null> {
   if (!URL_ || !TOKEN || !cmds.length) return null;
-  try {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const call = async (): Promise<unknown[] | null> => {
     const res = await fetch(`${URL_}/pipeline`, {
       method: "POST",
       headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
       body: JSON.stringify(cmds),
       cache: "no-store",
+      signal: stop.signal,
     });
     if (!res.ok) return null;
     return ((await res.json()) as { result: unknown }[]).map((r) => r.result);
+  };
+  try {
+    return await Promise.race([
+      call(),
+      new Promise<null>((r) => {
+        timer = setTimeout(() => {
+          stop.abort();
+          r(null);
+        }, STORE_DEADLINE_MS);
+      }),
+    ]);
   } catch {
     return null; // counting must never break the app
+  } finally {
+    clearTimeout(timer);
   }
 }
 

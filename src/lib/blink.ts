@@ -15,6 +15,9 @@ export const BUDGET_MS = 15_000;
 
 export const TIMED_OUT = Symbol("timed out");
 
+/** The longest a press waits for the store of finished results; the rest of the budget is the report's. */
+export const STORE_WAIT_MS = 2_000;
+
 /** `work`'s result, or TIMED_OUT if it isn't ready within `ms`. The work itself carries on either way. */
 export async function within<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +122,10 @@ export async function press(
   budgetMs: number,
   opts: { asOf?: string } = {},
 ): Promise<Press> {
-  const stored = await store.get(key).catch(() => null);
+  // The store lookup counts against the budget too (R1-7): the whole press answers within budgetMs.
+  const started = Date.now();
+  const got = await within(store.get(key).catch(() => null), Math.min(budgetMs, STORE_WAIT_MS));
+  const stored = got === TIMED_OUT ? null : got;
   if (stored && (!opts.asOf || stored.asOf === opts.asOf)) return { kind: "result", summary: stored };
   const work = shared(runs, opts.asOf ? `${key}@${opts.asOf}` : key, async () => {
     const built = await build();
@@ -127,7 +133,7 @@ export async function press(
     if (!opts.asOf && complete(summary)) await store.set(key, summary).catch(() => undefined);
     return summary;
   });
-  const done = await within(work, budgetMs);
+  const done = await within(work, Math.max(0, budgetMs - (Date.now() - started)));
   return done === TIMED_OUT ? { kind: "working", work: work.then(() => undefined, () => undefined) } : { kind: "result", summary: done };
 }
 

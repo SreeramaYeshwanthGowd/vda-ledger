@@ -1,5 +1,5 @@
 import { Buffer } from "buffer";
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { actionError, actionJson, preflight } from "@/lib/actions";
 import { anchorMemo } from "@/lib/anchor";
 import { BUDGET_MS, complete, press, type CardSummary } from "@/lib/blink";
@@ -41,7 +41,11 @@ export async function POST(req: NextRequest) {
     // budget as the card).
     const build = () => (asOf ? buildReport([account], fy, 1, new Date(asOf)) : buildReport([account], fy));
     const pressed = await press(`${account}:${fy}`, runs, resultStore, build, BUDGET_MS, { asOf });
-    if (pressed.kind === "working") return actionError("Still reading this wallet's swaps. Press Check again first, then Record on Solana.");
+    if (pressed.kind === "working") {
+      // Keep this instance working until the report is done and stored, as the blink route does (R1-7).
+      after(() => pressed.work);
+      return actionError("Still reading this wallet's swaps. Press Check again first, then Record on Solana.");
+    }
     const { summary } = pressed;
     if (summary.swapsInYear === 0) return actionError(`There are no swaps in FY ${fy} to record.`);
     if (!complete(summary))
