@@ -112,6 +112,13 @@ describe("golden R4: muted answer badges, one-line flagged sales, a wrapping liq
     expect(row).toContain('label="checked on-chain"');
   });
 
+  it("sale-row flags use the same tints as the answer badges (blue, yellow, green), not solid pills", () => {
+    const src = read("src/components/Results.tsx");
+    expect(src).toContain('<Badge variant="blue" label="price checked" />');
+    expect(src).toContain('<Badge variant="yellow" label="unusual price" />');
+    expect(src).toContain('<Badge variant="green" label="checked on-chain" />');
+  });
+
   it("the liquidity note is supporting text in the warning colour, not a Badge", () => {
     const src = read("src/components/Results.tsx");
     expect(src).not.toMatch(/<Badge variant="warning" label=\{liquidityNote/);

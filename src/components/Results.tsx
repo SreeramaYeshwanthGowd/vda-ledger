@@ -963,9 +963,9 @@ function columnsFor(narrow: boolean, images: Record<string, string>) {
             <Text maxLines={lines}>Sold {niceDate(n.transferredOn!)}</Text>
             {narrow && n.txHash && swapLink(n)}
             {/* Flags on the same line, so a flagged sale is no taller than its neighbours. */}
-            {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
-            {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
-            {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
+            {n.flags?.includes("repriced") && <Badge variant="blue" label="price checked" />}
+            {n.flags?.includes("anomalous") && <Badge variant="yellow" label="unusual price" />}
+            {n.flags?.includes("onchain") && <Badge variant="green" label="checked on-chain" />}
           </HStack>
           {/* A phone has no Cost column: the cost goes under the sale, so sold-for minus cost can still be checked. */}
           {narrow && (
