@@ -157,6 +157,16 @@ export function fyError(fy: string, now = new Date()): string | null {
   return null;
 }
 
+/**
+ * A report can be frozen "as of" a moment (the blink's record carries it, so the website rebuilds that exact file).
+ * The moment must be an exact ISO time inside the (valid) year and not in the future; null if it's fine.
+ */
+export function asOfError(asOf: string, fy: string, now = new Date()): string | null {
+  const t = Date.parse(asOf);
+  const ok = !Number.isNaN(t) && new Date(t).toISOString() === asOf && t >= fyBounds(fy).start.getTime() && t <= now.getTime() + 5 * 60_000;
+  return ok ? null : `This link's record time isn't inside FY ${fy}.`;
+}
+
 const WRITE_IT_LIKE = "Write the financial year like 2025-26.";
 
 /**

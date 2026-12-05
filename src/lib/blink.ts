@@ -43,6 +43,8 @@ export interface Built {
   report: TaxReport;
   estimated: boolean;
   failedMints: number;
+  /** `to`: the moment the report reads up to (ISO), so it can be rebuilt as of then */
+  data?: { to: string };
 }
 
 /** All the answer card needs from a finished report: small enough to keep in a shared store. */
@@ -53,17 +55,23 @@ export interface CardSummary {
   failedMints: number;
   /** when the report was finished (ISO) */
   at: string;
+  /** the moment the report reads up to (ISO): the website rebuilds the same file "as of" it */
+  asOf?: string;
   /** SHA-256 of the report's ITR file (toEfilingCsv, capital gains): what "Record on Solana" writes in the memo */
   csvSha256?: string;
 }
 
-export const summarize = ({ report, estimated, failedMints }: Built): CardSummary => ({
+export const summarize = ({ report, estimated, failedMints, data }: Built): CardSummary => ({
   totals: report.totals,
   swapsInYear: report.swapsInYear,
   estimated,
   failedMints,
   at: new Date().toISOString(),
+  ...(data?.to ? { asOf: data.to } : {}),
 });
+
+/** A result whose prices all loaded: the only kind that is kept, and the only kind that can be recorded. */
+export const complete = (s: { failedMints: number }) => s.failedMints === 0;
 
 /** Finished results are kept this long, so "Check again" (on any server instance) answers at once. */
 export const RESULT_TTL_MS = 10 * 60_000;
@@ -100,27 +108,46 @@ export type Press = { kind: "result"; summary: CardSummary } | { kind: "working"
  * One press of the blink: a finished result from the store if there is one, else the report (joining a run already
  * going on this instance), waited for up to `budgetMs`. A finished report is stored before it's shown, so a press that
  * timed out leaves its result for the next press. Never a figure from anything but a finished report.
+ * A result whose prices failed to load isn't stored, so the next press tries again. With `asOf` (a record for the
+ * report as it stood then), only a stored result of that same moment counts, and the frozen result isn't stored.
  */
-export async function press(key: string, runs: Map<string, Promise<CardSummary>>, store: ResultStore, build: () => Promise<Built>, budgetMs: number): Promise<Press> {
+export async function press(
+  key: string,
+  runs: Map<string, Promise<CardSummary>>,
+  store: ResultStore,
+  build: () => Promise<Built>,
+  budgetMs: number,
+  opts: { asOf?: string } = {},
+): Promise<Press> {
   const stored = await store.get(key).catch(() => null);
-  if (stored) return { kind: "result", summary: stored };
-  const work = shared(runs, key, async () => {
+  if (stored && (!opts.asOf || stored.asOf === opts.asOf)) return { kind: "result", summary: stored };
+  const work = shared(runs, opts.asOf ? `${key}@${opts.asOf}` : key, async () => {
     const built = await build();
     const summary = { ...summarize(built), csvSha256: await sha256Hex(toEfilingCsv(built.report)) };
-    await store.set(key, summary).catch(() => undefined);
+    if (!opts.asOf && complete(summary)) await store.set(key, summary).catch(() => undefined);
     return summary;
   });
   const done = await within(work, budgetMs);
   return done === TIMED_OUT ? { kind: "working", work: work.then(() => undefined, () => undefined) } : { kind: "result", summary: done };
 }
 
-const openLink = (fy: string, label: string) => ({ type: "external-link" as const, label, href: `/api/actions/tax/open?fy=${fy}` });
+const openLink = (fy: string, label: string, frozen?: { asof: string; sha: string } | null) => ({
+  type: "external-link" as const,
+  label,
+  href: `/api/actions/tax/open?${new URLSearchParams({ fy, ...(frozen ?? {}) })}`,
+});
 
-/** The answer card. Every figure on it comes straight from a finished report. */
+/**
+ * The answer card. Every figure on it comes straight from a finished report. A complete result's links carry the
+ * report's "as of" time and its ITR file's SHA-256, so "Record on Solana" records the file this card was worked out
+ * from, and the full report rebuilds that same file. A result whose prices failed offers Check again instead.
+ */
 export async function resultAction(origin: string, fy: string, from: Built | CardSummary): Promise<Action> {
-  const { totals: t, swapsInYear, estimated, failedMints } = "report" in from ? summarize(from) : from;
+  const summary = "report" in from ? summarize(from) : from;
+  const { totals: t, swapsInYear, estimated, failedMints } = summary;
   const report = { swapsInYear };
-  const open = openLink(fy, "See every swap and download for ITR");
+  const frozen = complete(summary) && summary.asOf && summary.csvSha256 ? { asof: summary.asOf, sha: summary.csvSha256 } : null;
+  const open = openLink(fy, "See every swap and download for ITR", frozen);
   if (report.swapsInYear === 0) {
     return {
       type: "action",
@@ -157,8 +184,12 @@ export async function resultAction(origin: string, fy: string, from: Built | Car
       .join(" "),
     label: "Open the full report",
     // "Record on Solana": the wallet signs a memo with the ITR file's SHA-256 (see the record route). The only button that
-    // asks for a signature, and it says so.
-    links: { actions: [open, { type: "transaction", label: "Record on Solana", href: `/api/actions/tax/record?fy=${fy}` }] },
+    // asks for a signature, and it says so. Not offered while some prices are missing: that file isn't the real one.
+    links: {
+      actions: complete(summary)
+        ? [open, { type: "transaction", label: "Record on Solana", href: `/api/actions/tax/record?${new URLSearchParams({ fy, ...(frozen ? { asof: frozen.asof } : {}) })}` }]
+        : [open, { type: "post", label: "Check again", href: `/api/actions/tax?fy=${fy}` }],
+    },
   };
 }
 

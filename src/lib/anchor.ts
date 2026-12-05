@@ -68,7 +68,14 @@ export function checkRecord(
   const years = opts.fileYears ?? [];
   if (years.some((y) => y !== fy)) return { ok: false, wallet, fy, reason: `The file's sales are in FY ${years.join(" and ")}, but the memo names FY ${fy}.` };
   if (fileSha256 === null) return { ok: true, wallet, fy, reason: `Recorded by wallet ${wallet}. Add the ITR file to check it's the same one.` };
-  if (parsed.sha256 !== fileSha256) return { ok: false, wallet, fy, reason: "The memo names a different file." };
+  if (parsed.sha256 !== fileSha256)
+    return {
+      ok: false,
+      wallet,
+      fy,
+      reason:
+        "This isn't the file recorded. The wallet may have traded since, or the report used a typed price or Business income. The full-report link that comes with the record rebuilds the exact file.",
+    };
   return { ok: true, wallet, fy, reason: `The file matches the record signed by wallet ${wallet}.` };
 }
 

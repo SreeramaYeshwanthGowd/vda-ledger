@@ -17,7 +17,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
 import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, untracedCostAt, type Estimates, type IncomeHead, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
-import { fyOptions, niceDate, shortAddr } from "@/lib/format";
+import { fyOptions, istTime, niceDate, shortAddr } from "@/lib/format";
 import { canSendTransactions, connect, sendMemo, signMessage, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import { anchorMemo } from "@/lib/anchor";
 import { addressProblem } from "@/lib/address";
@@ -85,6 +85,9 @@ export default function ReportApp() {
   const [incomeHead, setIncomeHead] = useState<IncomeHead>("Capital Gain");
   // Every wallet in the report signs the same message; the proof is ready once they all have.
   const [signing, setSigning] = useState<{ report: TaxReport; head: IncomeHead; message: string; signers: Signer[]; anchorTx?: string } | null>(null);
+  // Opened from a blink result: the moment its report was worked out, and its ITR file's SHA-256 (see the link effect).
+  const [recordLink, setRecordLink] = useState<{ asOf: string; sha?: string } | null>(null);
+  const [fileSha, setFileSha] = useState<{ report: TaxReport; head: IncomeHead; sha: string } | null>(null);
 
   const manualCosts: ManualCost[] = useMemo(
     () =>
@@ -154,23 +157,40 @@ export default function ReportApp() {
     if (loading) document.getElementById("working")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [loading]);
 
-  // A link like /?wallet=<address>&fy=2026-27 (the blink's "open the full report") runs the report straight away.
+  // A link like /?wallet=<address>&fy=2026-27 (the blink's "open the full report") runs the report straight away. With
+  // &asof=<ISO>&sha=<hex> (from a finished blink result) the report is rebuilt as it stood then, and its ITR file is
+  // checked against that SHA-256: the one "Record on Solana" writes.
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     const wallet = p.get("wallet")?.trim();
     if (!wallet) return;
     const linkFy = /^\d{4}-\d{2}$/.test(p.get("fy") ?? "") ? p.get("fy")! : undefined;
+    const asOf = p.get("asof") ?? undefined;
+    const sha = /^[0-9a-f]{64}$/.test(p.get("sha") ?? "") ? p.get("sha")! : undefined;
     // Deferred so a dev-mode double mount cancels the first one instead of fetching twice.
     const id = setTimeout(() => {
       setAddresses([wallet]);
       if (linkFy) setFy(linkFy);
-      void run([wallet], linkFy);
+      if (asOf && linkFy) setRecordLink({ asOf, sha });
+      void run([wallet], linkFy, asOf && linkFy ? asOf : undefined);
     }, 0);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function run(override?: string[], fyOverride?: string) {
+  // The SHA-256 of the ITR file on screen, worked out once the estimates are in (the blink's file includes them).
+  useEffect(() => {
+    if (!recordLink?.sha || !report || estimating) return;
+    let live = true;
+    void sha256Hex(toEfilingCsv(report, incomeHead)).then((sha) => live && setFileSha({ report, head: incomeHead, sha }));
+    return () => {
+      live = false;
+    };
+  }, [recordLink, report, incomeHead, estimating]);
+  const frozenAt = recordLink && data?.to === recordLink.asOf ? recordLink.asOf : null;
+  const fileMatches = frozenAt && recordLink?.sha && fileSha?.report === report && fileSha.head === incomeHead ? fileSha.sha === recordLink.sha : null;
+
+  async function run(override?: string[], fyOverride?: string, asOf?: string) {
     const fy = fyOverride || pickedFy || currentFy || fyOf(new Date());
     const typed = override ?? addresses;
     const wallets = typed.map((a) => a.trim()).filter(Boolean);
@@ -192,7 +212,7 @@ export default function ReportApp() {
     setEstimates(null);
     setHoldings(null);
     try {
-      const q = new URLSearchParams({ wallets: wallets.join(","), fy, history });
+      const q = new URLSearchParams({ wallets: wallets.join(","), fy, history, ...(asOf ? { asof: asOf } : {}) });
       const res = await fetch(`/api/report?${q}`);
       const body: ApiData = await res.json();
       if (!res.ok) throw new Error((body as unknown as { error?: string }).error ?? `Request failed (${res.status})`);
@@ -478,6 +498,27 @@ export default function ReportApp() {
 
       {data && report && (
         <VStack id="results" gap={8}>
+          {frozenAt && (
+            <Banner
+              className="print:hidden"
+              status={fileMatches === true ? "success" : fileMatches === false ? "warning" : "info"}
+              title={
+                fileMatches === true
+                  ? "This is the ITR file your blink result names"
+                  : fileMatches === false
+                    ? "This ITR file isn't the one your blink result names"
+                    : `The report as it stood at ${istTime(frozenAt)}`
+              }
+              description={
+                fileMatches === true
+                  ? `The report is rebuilt as it stood at ${istTime(frozenAt)}, when the blink worked it out: swaps after that are left out. The ITR file below has the same SHA-256 (${recordLink!.sha!.slice(0, 8)}…) that Record on Solana writes.`
+                  : fileMatches === false
+                    ? `The report is rebuilt as it stood at ${istTime(frozenAt)}, but its ITR file's SHA-256 (${fileSha!.sha.slice(0, 8)}…) isn't ${recordLink!.sha!.slice(0, 8)}…. A price you typed or Business income changes the file; so can a market price that was still moving that day.`
+                    : "Swaps after that are left out, so the ITR file is the one the blink worked out."
+              }
+              collapsible={false}
+            />
+          )}
           <Results
             report={report}
             wallets={data.wallets}

@@ -70,6 +70,48 @@ describe("golden: fixture mode (F14)", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  // R1-1: a report frozen at T = 1 Jul 2026 00:00 UTC, though the feed has two later swaps (10 Jul, 10 Aug).
+  // Swaps 1-3 only, with the estimate (the first 1,000 USDC at ₹85, its price on the day it was sold):
+  //   1  10 Apr: USDC cost ₹85,000 (estimated, dated the sale day), sale ₹85,000: income 0
+  //   2  10 May: FIXA half of the 10 Apr lot (₹42,500), sale ₹1,27,500: income ₹85,000
+  //   3  10 Jun: FIXA the other half (₹42,500), sale ₹25,500: loss, income 0
+  // So the ITR file a record made on 1 Jul names has three lines and a total of ₹85,000, whatever came later.
+  const FROZEN_CSV = [
+    '"Sl. No.","Date of Acquisition","Date of Transfer","Head under which income to be taxed (Business Income/Capital Gain)","Cost of Acquisition","Consideration Received","Income from transfer of VDA (enter nil in case of loss)"',
+    "1,10/04/2026,10/04/2026,Capital Gain,85000,85000,0",
+    "2,10/04/2026,10/05/2026,Capital Gain,42500,127500,85000",
+    "3,10/04/2026,10/06/2026,Capital Gain,42500,25500,0",
+    ",,,,,Total,85000",
+  ].join("\n");
+  const T = "2026-07-01T00:00:00.000Z";
+
+  it("R1-1: frozen as of 1 Jul 2026, the report rebuilds the exact file a record made then names, though swaps came after", async () => {
+    const { buildReport } = await import("@/lib/report-data");
+    const { toEfilingCsv } = await import("@/lib/tax");
+    const { sha256Hex } = await import("@/lib/proof");
+    const frozen = await buildReport([W], "2026-27", 1, new Date(T));
+    expect(frozen.data.to).toBe(T);
+    expect(frozen.report.swapsInYear).toBe(3);
+    expect(toEfilingCsv(frozen.report)).toBe(FROZEN_CSV);
+    expect(await sha256Hex(toEfilingCsv(frozen.report))).toBe(await sha256Hex(FROZEN_CSV));
+    // Not frozen: all five swaps, so a different file.
+    const now = await buildReport([W], "2026-27");
+    expect(await sha256Hex(toEfilingCsv(now.report))).not.toBe(await sha256Hex(FROZEN_CSV));
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("R1-1: /api/report?asof= reads up to that time only; a time outside the year is refused", async () => {
+    const { GET } = await import("@/app/api/report/route");
+    const res = await GET(get(`/api/report?wallets=${W}&fy=2026-27&history=1&asof=${encodeURIComponent(T)}`));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.to).toBe(T);
+    expect(data.swaps).toHaveLength(3);
+    const bad = await GET(get(`/api/report?wallets=${W}&fy=2026-27&asof=2025-12-01T00:00:00.000Z`));
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "This link's record time isn't inside FY 2026-27." });
+  });
+
   it("any other wallet has no swaps in fixture mode", async () => {
     const { buildReport } = await import("@/lib/report-data");
     expect((await buildReport(["BhBRmCozjt62kQhuKEn8cKKhdN3MrYbR6GJkXN4Seodv"], "2026-27")).report.swapsInYear).toBe(0);

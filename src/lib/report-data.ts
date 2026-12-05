@@ -53,7 +53,8 @@ export async function loadHoldings(wallets: string[]): Promise<HoldingsData> {
 const NO_SYMBOLS = new Map<string, string>();
 
 /**
- * Every swap from `historyYears` before the financial year up to its end (or now), plus USD/INR rates.
+ * Every swap from `historyYears` before the financial year up to its end (or now, or `asOf` if earlier), plus USD/INR
+ * rates. `asOf` freezes the report at a moment (a blink record's time), so it can be rebuilt after later swaps.
  * `onFirstPass` gets the swaps as soon as they're read, before the symbols and on-chain checks are in,
  * so a caller can start on what it needs next (see buildReport).
  */
@@ -62,13 +63,16 @@ export async function loadReportData(
   fy: string,
   historyYears: number,
   onFirstPass?: (swaps: Swap[], span: { from: Date; to: Date }) => void,
+  asOf?: Date,
 ): Promise<ReportData> {
   const { start, end } = fyBounds(fy);
   const now = new Date();
-  const to = end < now ? end : now;
+  const to = new Date(Math.min(end.getTime(), now.getTime(), asOf?.getTime() ?? Infinity));
   const from = new Date(start.getTime() - historyYears * 365 * DAY_MS);
 
-  const raw = await Promise.all(wallets.map((w) => walletTrades(w, from, to)));
+  // The feed takes whole minutes, so a trade later in `to`'s minute is dropped here: up to `to`, exactly.
+  const upTo = (t: { attributes: { block_timestamp: string } }) => Date.parse(t.attributes.block_timestamp) <= to.getTime();
+  const raw = (await Promise.all(wallets.map((w) => walletTrades(w, from, to)))).map((ts) => ts.filter(upTo));
   const mints = raw.flat().flatMap((t) => [t.attributes.from_token_address, t.attributes.to_token_address]);
 
   // Where the feed's legs look broken, read what really moved from the chain and normalize again.
@@ -178,6 +182,7 @@ export async function loadEstimates(
   for (const t of arrivals) {
     const a = t.attributes;
     const ms = Date.parse(a.block_timestamp);
+    if (ms > to.getTime()) continue; // later in the last minute than the report goes (see loadReportData)
     firstMs = Math.min(firstMs, ms);
     const amount = Number(a.amount ?? 0);
     const s = series[a.token_address];
@@ -207,11 +212,12 @@ function prefetchSeries(mints: string[], from: Date, to: Date): void {
 /** A stand-in USD/INR rate: enough to see which tokens lack a purchase, which doesn't depend on rupee values. */
 const ONE_TO_ONE: RateSeries = [[0, 1]];
 
-/** The whole report in one go, estimates included: what the website shows by default. */
+/** The whole report in one go, estimates included: what the website shows by default. `asOf`: see loadReportData. */
 export async function buildReport(
   wallets: string[],
   fy: string,
   historyYears = 1,
+  asOf?: Date,
 ): Promise<{ data: ReportData; report: TaxReport; estimated: boolean; failedMints: number }> {
   // Transfers in don't depend on the swaps. Once the first pass shows that some tokens were sold with
   // no purchase in the history (so estimates will be needed), start reading them while the on-chain
@@ -225,7 +231,7 @@ export async function buildReport(
       early.transfers = transfersIn(wallets, span.from, span.to);
       prefetchSeries(needed.mints, span.from, span.to);
     }
-  });
+  }, asOf);
   const t1 = Date.now();
   // One line per report in the server log, to see where a slow first look spends its time.
   const timing = (extra = "") =>

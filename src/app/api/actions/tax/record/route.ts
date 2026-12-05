@@ -2,13 +2,14 @@ import { Buffer } from "buffer";
 import type { NextRequest } from "next/server";
 import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
 import { anchorMemo } from "@/lib/anchor";
-import { BUDGET_MS, press, type CardSummary } from "@/lib/blink";
+import { BUDGET_MS, complete, press, type CardSummary } from "@/lib/blink";
+import { count } from "@/lib/format";
 import { buildMemoTx } from "@/lib/memo-tx";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { resultStore } from "@/lib/result-store";
 import { rpc } from "@/lib/solana-rpc";
-import { fyError } from "@/lib/tax";
+import { asOfError, fyError } from "@/lib/tax";
 
 export const maxDuration = 60;
 
@@ -30,14 +31,22 @@ export async function POST(req: NextRequest) {
     account = String((await req.json()).account ?? "");
   } catch {}
   if (!isAddress(account)) return actionError("Connect a Solana wallet first.");
+  // ?asof=: the card's report time, so the record names the file the card was worked out from (see resultAction).
+  const asOf = req.nextUrl.searchParams.get("asof") ?? undefined;
+  const badAsOf = asOf ? asOfError(asOf, fy) : null;
+  if (badAsOf) return actionError(badAsOf);
   if (rateLimited(req, "record")) return actionError("Too many requests from this network. Try again in an hour.", 429);
 
   try {
-    // Usually the result the card was built from is in the store; else work it out again (same budget as the card).
-    const pressed = await press(`${account}:${fy}`, runs, resultStore, () => buildReport([account], fy), BUDGET_MS);
+    // Usually the result the card was built from is in the store; else work it out again as of the card's time (same
+    // budget as the card).
+    const build = () => (asOf ? buildReport([account], fy, 1, new Date(asOf)) : buildReport([account], fy));
+    const pressed = await press(`${account}:${fy}`, runs, resultStore, build, BUDGET_MS, { asOf });
     if (pressed.kind === "working") return actionError("Still reading this wallet's swaps. Press Check again first, then Record on Solana.");
     const { summary } = pressed;
     if (summary.swapsInYear === 0) return actionError(`There are no swaps in FY ${fy} to record.`);
+    if (!complete(summary))
+      return actionError(`Prices for ${count(summary.failedMints, "token")} couldn't be loaded just now, so this result can't be recorded yet. Check again in a minute.`);
     if (!summary.csvSha256) return actionError("Press Check again first, then Record on Solana.");
     const { value } = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
     const transaction = Buffer.from(buildMemoTx(account, anchorMemo(fy, summary.csvSha256), value.blockhash, value.lastValidBlockHeight)).toString("base64");

@@ -87,7 +87,13 @@ describe("golden: checking a record made from the blink, by its transaction (F13
 
   it("names the wallet that signed, and says whether the file matches", () => {
     expect(checkRecord(tx, ABC)).toEqual({ ok: true, wallet: "W", fy: "2026-27", reason: "The file matches the record signed by wallet W." });
-    expect(checkRecord(tx, "c".repeat(64))).toEqual({ ok: false, wallet: "W", fy: "2026-27", reason: "The memo names a different file." });
+    expect(checkRecord(tx, "c".repeat(64))).toEqual({
+      ok: false,
+      wallet: "W",
+      fy: "2026-27",
+      reason:
+        "This isn't the file recorded. The wallet may have traded since, or the report used a typed price or Business income. The full-report link that comes with the record rebuilds the exact file.",
+    });
     expect(checkRecord(tx, null)).toEqual({ ok: true, wallet: "W", fy: "2026-27", reason: "Recorded by wallet W. Add the ITR file to check it's the same one." });
     expect(checkRecord({ ...tx, ok: false }, ABC)).toMatchObject({ ok: false, reason: "The transaction failed on chain." });
     expect(checkRecord({ ...tx, memo: "gm" }, ABC)).toMatchObject({ ok: false, reason: "The transaction has no VDA Ledger memo." });

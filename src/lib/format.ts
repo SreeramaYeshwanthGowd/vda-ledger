@@ -28,7 +28,13 @@ export function niceDate(isoDay: string): string {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+/** 2026-12-05T04:35:00Z -> 5 Dec 2026, 10:05 IST (a moment, in Indian time) */
+export function istTime(iso: string): string {
+  const ist = new Date(Date.parse(iso) + 5.5 * 3600_000).toISOString();
+  return `${niceDate(ist)}, ${ist.slice(11, 16)} IST`;
+}
+
+export const shortAddr =(a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 /** Financial years a user can pick, newest first, given today's FY. */
 export function fyOptions(currentFy: string, count = 3): string[] {
