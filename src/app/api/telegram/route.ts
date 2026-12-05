@@ -7,10 +7,15 @@ import { buildReport, isAddress } from "@/lib/report-data";
 import { fyError, fyInText, fyOf } from "@/lib/tax";
 import { BOT_USERNAME, botId, esc, tg, webhookSecret, type Message, type Update } from "@/lib/telegram";
 import { readStats, recordReport } from "@/lib/stats";
+import { TIMED_OUT, within } from "@/lib/blink";
 
 export const maxDuration = 60;
 
 const BOT_LINK = `https://t.me/${BOT_USERNAME}`;
+/** The longest a person waits for the answer before being told to ask again. */
+const REPLY_WITHIN_MS = 45_000;
+const TAKING_LONGER =
+  "This wallet has a lot of swaps, so it's taking longer than usual. Send the address again in a minute: the second look is usually much quicker. Nothing is signed and no funds move.";
 // Coingecko's attribution line, linked, under every number the bot sends.
 const CREDIT_HTML = `<a href="${esc(CREDIT_URL)}">${esc(CREDIT_TEXT)}</a>`;
 
@@ -114,11 +119,22 @@ async function handle(msg: Message, origin: string) {
   });
   await tg("sendChatAction", { chat_id: chatId, action: "upload_photo" });
 
-  const { report, failedMints } = await buildReport([address], fy);
-  await recordReport("telegram", [address], msg.from?.id ?? chatId);
+  // A reply within 45 s whatever happens, inside Vercel's 60 s. A wallet that takes longer gets no figure, only a
+  // note to ask again; the work carries on until the limit, so the price data is ready on this instance.
+  const work = buildReport([address], fy);
+  const built = await within(work, REPLY_WITHIN_MS);
+  if (built === TIMED_OUT) {
+    await tg("sendMessage", { chat_id: chatId, text: TAKING_LONGER, ...replyTo });
+    await work.catch(() => undefined);
+    return;
+  }
+  const { report, failedMints } = built;
   const t = report.totals;
   const result = { fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear };
   const full = `${origin}/?${new URLSearchParams({ wallet: address, fy })}`;
+
+  // Counted only after the answer is out, so the person never waits on it.
+  const record = () => recordReport("telegram", [address], msg.from?.id ?? chatId);
 
   if (report.swapsInYear === 0) {
     await tg("sendMessage", {
@@ -127,6 +143,7 @@ async function handle(msg: Message, origin: string) {
       reply_markup: { inline_keyboard: [[{ text: "Open VDA Ledger", url: full }], [shareWithFriend]] },
       ...replyTo,
     });
+    await record();
     return;
   }
 
@@ -163,6 +180,7 @@ async function handle(msg: Message, origin: string) {
     },
     ...replyTo,
   });
+  await record();
 }
 
 /** /stats: the same live numbers as the website's usage page. */

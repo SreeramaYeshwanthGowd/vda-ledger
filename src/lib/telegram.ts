@@ -14,13 +14,27 @@ export async function webhookSecret(): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
 }
 
+/** A Bot API call that hasn't answered by then is given up, so it can't hold the reply past Vercel's limit. */
+export const TG_TIMEOUT_MS = 10_000;
+
 export async function tg<T = unknown>(method: string, body: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`https://api.telegram.org/bot${token()}/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TG_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`https://api.telegram.org/bot${token()}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new Error(`Telegram ${method}: no answer within ${TG_TIMEOUT_MS / 1000} s`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   const json = (await res.json()) as { ok: boolean; result: T; description?: string };
   if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? res.status}`);
   return json.result;
