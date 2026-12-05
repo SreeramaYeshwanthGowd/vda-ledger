@@ -37,7 +37,7 @@ The sample wallet still trades, so its figures move a little every day. The scri
 
 ## 5. File it, prove it [1:12–1:32, plus clip A]
 
-**Show:** the Schedule VDA download, then (clip A) Phantom signing the report and "Record on Solana"; then `/verify`, "Try a sample proof": Verified, with the mainnet record.
+**Show:** the Schedule VDA download, then (clip A) Phantom signing the report and "Record on Solana"; then `/verify`, "Try a sample proof": Verified, with the mainnet record ([the sample memo on Solscan](https://solscan.io/tx/3ZeEhpwocXKXRAnW1QWCXh4rLcXhrsJG7psa7UsKuHaKidmLjJeGE9UM7W7k9XQxvS6UaZEsbLqVuppv5dtbL53F), confirmed 3 Dec 2026, 5:43:15 PM IST, signed by `jtnssjAfm5HjzARL5LgEPE1oMZeJ9zABq1Hk7svhEmB`; "Try a sample record" checks the same transaction).
 
 **Say:** "Then, the part you actually need: Schedule VDA, laid out like the ITR form, plus a detailed file for your CA. Sign it with your wallet, and put its fingerprint on Solana. Your CA opens the verify page and sees it at once: this wallet signed this exact file, recorded on Solana on this date."
 
