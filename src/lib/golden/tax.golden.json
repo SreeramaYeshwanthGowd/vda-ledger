@@ -84,7 +84,6 @@
     },
     {
       "id": "unpriced-swap-still-moves-lots",
-      "todo": "F5",
       "why": "F5. The unpriced JUP -> XYZ swap still gives up the 10 JUP bought first, so the later sale of 10 JUP uses the second purchase (Rs 4,000), not the first (Rs 800): consideration Rs 4,800, income 800. XYZ gets no lot (no value to cost it at).",
       "fy": "2025-26",
       "swaps": [

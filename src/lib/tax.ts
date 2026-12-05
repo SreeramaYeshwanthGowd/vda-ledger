@@ -348,7 +348,18 @@ export function computeReport(
     }
     const usd = swapUsdValue(s);
     if (!usd) {
+      // No value to report, but the tokens still left the wallet: their purchases are used up, oldest first, so a
+      // later sale isn't matched to them. What came back has no price, so it gets no purchase lot.
       if (inYear) unpriced.push(s);
+      const queue = lots.get(s.sold.mint) ?? [];
+      let left = s.sold.amount;
+      while (left > EPS && queue.length) {
+        const take = Math.min(queue[0].amount, left);
+        takeCost(queue[0], take);
+        queue[0].amount -= take;
+        left -= take;
+        if (queue[0].amount <= EPS * Math.max(1, take)) queue.shift();
+      }
       continue;
     }
     const valueInr = usd * rateAt(rates, t.getTime());
