@@ -86,6 +86,11 @@ export function verifyProof(p: Proof): boolean {
   return checkProof(p).ok;
 }
 
+/** The financial year a proof message names, e.g. "2026-27"; null if none. */
+export function yearInMessage(message: string): string | null {
+  return /financial year (\d{4}-\d{2})\./.exec(message)?.[1] ?? null;
+}
+
 /** Every file hash a proof message covers. */
 export function hashesInMessage(message: string): string[] {
   return [...message.matchAll(/File SHA-256: ([0-9a-f]{64})/g)].map((m) => m[1]);

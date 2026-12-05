@@ -10,10 +10,10 @@ import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
-import { checkProof, hashesInMessage, sha256Hex, type Proof } from "@/lib/proof";
+import { checkProof, hashesInMessage, sha256Hex, yearInMessage, type Proof } from "@/lib/proof";
 import { checkAnchor, type AnchorTx } from "@/lib/anchor";
 
-type Result = { ok: boolean; lines: string[]; tx?: string };
+type Result = { ok: boolean; lines: string[]; tx?: string; memo?: string };
 
 const single = (f: File | File[] | null) => (Array.isArray(f) ? (f[0] ?? null) : f);
 
@@ -81,6 +81,7 @@ export default function VerifyForm() {
       lines.push("Add the CSV to also check that it wasn't changed after signing.");
     }
     let anchorOk = true;
+    let memo: string | undefined;
     if (p.anchorTx) {
       const res = await fetch(`/api/solana?op=tx&sig=${encodeURIComponent(p.anchorTx)}`);
       const tx = await res.json();
@@ -88,13 +89,15 @@ export default function VerifyForm() {
         anchorOk = false;
         lines.push(`On-chain record: ${String(tx.error ?? "could not be read").replace(/\.$/, "")}.`);
       } else {
-        const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered);
+        const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered, yearInMessage(p.message));
         anchorOk = check.ok;
         const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
         lines.push(check.ok ? `Recorded on Solana on ${when}.` : `On-chain record: ${check.reason}`);
+        // The memo exactly as the chain has it, so anyone can compare it with the file's SHA-256 themselves.
+        if (tx.memo) memo = String(tx.memo);
       }
     }
-    setResult({ ok: sigOk && fileOk && anchorOk, lines, tx: p.anchorTx && anchorOk ? p.anchorTx : undefined });
+    setResult({ ok: sigOk && fileOk && anchorOk, lines, tx: p.anchorTx && anchorOk ? p.anchorTx : undefined, memo });
   }
 
   return (
@@ -146,6 +149,16 @@ export default function VerifyForm() {
         </HStack>
         {result && (
           <Banner status={result.ok ? "success" : "error"} title={result.ok ? "Verified" : "Not verified"} description={result.lines.join(" ")} collapsible={false} />
+        )}
+        {result?.memo && (
+          <VStack gap={1}>
+            <Text type="supporting" color="secondary">
+              The memo as Solana has it (the long code is the file&apos;s SHA-256 fingerprint):
+            </Text>
+            <Text type="code" wordBreak="break-all">
+              {result.memo}
+            </Text>
+          </VStack>
         )}
         {result?.tx && (
           <Link href={`https://solscan.io/tx/${result.tx}`} isExternalLink>

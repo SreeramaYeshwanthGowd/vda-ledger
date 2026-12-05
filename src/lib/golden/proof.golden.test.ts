@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { anchorMemo, checkAnchor, parseAnchorMemo, type AnchorTx } from "../anchor";
-import { checkProof, hashesInMessage, proofMessage, sha256Hex, walletsInMessage } from "../proof";
+import { checkProof, hashesInMessage, proofMessage, sha256Hex, walletsInMessage, yearInMessage } from "../proof";
 import { buildTree } from "../tree";
 import { computeReport, type RateSeries, type Swap } from "../tax";
 
@@ -71,6 +71,14 @@ describe("golden: memo on Solana", () => {
     expect(checkAnchor({ ...tx, memo: null }, "W", [ABC])).toEqual({ ok: false, reason: "The transaction has no VDA Ledger memo." });
     expect(checkAnchor(tx, ["X", "Y"], [ABC])).toEqual({ ok: false, reason: "The transaction wasn't signed by a wallet in this report." });
     expect(checkAnchor(tx, "W", ["c".repeat(64)])).toEqual({ ok: false, reason: "The memo names a different file." });
+  });
+
+  it("checks the memo's year against the proof's year (F11)", () => {
+    const message = proofMessage("W", "2026-27", [ABC], new Date("2026-12-05T06:00:00Z"));
+    expect(yearInMessage(message)).toBe("2026-27");
+    const older = { ...tx, memo: `vda-ledger:v1:fy=2025-26:sha256=${ABC}` };
+    expect(checkAnchor(older, "W", [ABC], yearInMessage(message))).toEqual({ ok: false, reason: "The memo names a different year." });
+    expect(checkAnchor(tx, "W", [ABC], "2026-27")).toEqual({ ok: true, reason: "Recorded on Solana by this wallet." });
   });
 });
 

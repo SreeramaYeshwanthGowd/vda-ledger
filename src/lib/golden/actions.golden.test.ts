@@ -129,7 +129,11 @@ describe("golden: /actions.json and /api/actions/tax/open", () => {
   it("actions.json maps /tax to the action, with the headers", async () => {
     const res = actionsJson.GET();
     expectActionHeaders(res);
-    expect((await res.json()).rules[0]).toEqual({ pathPattern: "/tax", apiPath: "/api/actions/tax" });
+    // F11: the API paths themselves are also mapped, so a client given an /api/actions/... link resolves it.
+    expect((await res.json()).rules).toEqual([
+      { pathPattern: "/tax", apiPath: "/api/actions/tax" },
+      { pathPattern: "/api/actions/**", apiPath: "/api/actions/**" },
+    ]);
     expectActionHeaders(actionsJson.OPTIONS());
   });
 
