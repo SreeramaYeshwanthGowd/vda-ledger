@@ -152,7 +152,7 @@ export async function loadEstimates(
 
   // One daily INR series per token: listed coins directly, onchain tokens from USD candles. Read while
   // the transfers load (neither needs the other), a few at a time: 40 at once trips the rate limit,
-  // and a token that silently fails counts as free.
+  // and a token that silently fails counts as at ₹0 cost.
   const series: Record<string, RateSeries> = {};
   let failedMints = 0;
   const [arrivals] = await Promise.all([
@@ -162,7 +162,7 @@ export async function loadEstimates(
         const coinId = LISTED[mint];
         const s = coinId
           ? await coinInrSeries(coinId, from, to)
-          : (await tokenUsdDaily(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
+          : (await dailySeries(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
         if (s.length) series[mint] = s;
       } catch (e) {
         failedMints++;
@@ -190,6 +190,20 @@ export async function loadEstimates(
   return { lots, series, firstActivity: new Date(firstMs).toISOString(), failedMints };
 }
 
+/** The raw daily series an estimate needs for a token: INR for listed coins, USD candles for the rest. */
+function dailySeries(mint: string, from: Date, to: Date): Promise<RateSeries> {
+  const coinId = LISTED[mint];
+  return coinId ? coinInrSeries(coinId, from, to) : tokenUsdDaily(mint, from, to);
+}
+
+/**
+ * Starts reading the daily prices that estimates will need, while the rest of the report loads. loadEstimates asks for
+ * the same requests later and joins these (the Coingecko client sends each request once and caches it).
+ */
+function prefetchSeries(mints: string[], from: Date, to: Date): void {
+  void pool(mints, 6, (mint) => dailySeries(mint, from, to).then(() => undefined, () => undefined));
+}
+
 /** A stand-in USD/INR rate: enough to see which tokens lack a purchase, which doesn't depend on rupee values. */
 const ONE_TO_ONE: RateSeries = [[0, 1]];
 
@@ -202,13 +216,27 @@ export async function buildReport(
   // Transfers in don't depend on the swaps. Once the first pass shows that some tokens were sold with
   // no purchase in the history (so estimates will be needed), start reading them while the on-chain
   // checks finish, instead of after: about five seconds less on a busy wallet.
-  const early: { transfers?: Promise<WalletTransfer[]> } = {};
+  const early: { transfers?: Promise<WalletTransfer[]>; firstPassMs?: number } = {};
+  const t0 = Date.now();
   const data = await loadReportData(wallets, fy, historyYears, (swaps, span) => {
-    if (estimateInputs(swaps, ONE_TO_ONE, fy)) early.transfers = transfersIn(wallets, span.from, span.to);
+    early.firstPassMs = Date.now() - t0;
+    const needed = estimateInputs(swaps, ONE_TO_ONE, fy);
+    if (needed) {
+      early.transfers = transfersIn(wallets, span.from, span.to);
+      prefetchSeries(needed.mints, span.from, span.to);
+    }
   });
+  const t1 = Date.now();
+  // One line per report in the server log, to see where a slow first look spends its time.
+  const timing = (extra = "") =>
+    console.info(`report ${fy} ${wallets.length} wallet(s), ${data.swaps.length} swaps: trades ${early.firstPassMs ?? "?"} ms, symbols/rates/chain ${t1 - t0 - (early.firstPassMs ?? 0)} ms${extra}`);
   const input = estimateInputs(data.swaps, data.rates, data.fy);
-  if (!input) return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false, failedMints: 0 };
+  if (!input) {
+    timing();
+    return { data, report: computeReport(data.swaps, data.rates, data.fy), estimated: false, failedMints: 0 };
+  }
   const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first), early.transfers);
+  timing(`, estimates for ${input.mints.length} tokens ${Date.now() - t1} ms`);
   const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, firstActivity: est.firstActivity };
   return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true, failedMints: est.failedMints };
 }

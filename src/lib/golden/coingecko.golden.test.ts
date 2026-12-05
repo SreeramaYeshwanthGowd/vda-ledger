@@ -71,6 +71,25 @@ describe("golden: Coingecko client (F7)", () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain("/onchain/networks/solana/tokens/multi/INFO001,INFO002");
   });
 
+  it("a report a minute later reuses the rupee rates and daily prices up to now (F9)", async () => {
+    // The ranges end "now"; the request ends on the next whole hour, so it's the same request all hour long.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T06:10:00Z"));
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes("market_chart") ? ok({ prices: [[Date.parse("2026-12-05T00:00:00Z"), 90]] }) : ok({ data: { attributes: { ohlcv_list: [[Date.parse("2026-12-05T00:00:00Z") / 1000, 1, 1, 1, 2, 0]] } } }),
+    );
+    const from = new Date("2025-03-31T18:30:00Z");
+    await cgmod.usdInrRates(from, new Date());
+    await cgmod.tokenUsdDaily("HOURMINT", from, new Date());
+    vi.setSystemTime(new Date("2026-12-05T06:11:30Z"));
+    await cgmod.usdInrRates(from, new Date());
+    await cgmod.tokenUsdDaily("HOURMINT", from, new Date());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const end = Math.floor(Date.parse("2026-12-05T07:00:00Z") / 1000);
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`to=${end}`);
+    expect(String(fetchMock.mock.calls[1][0])).toContain(`before_timestamp=${end + 86_400}`);
+  });
+
   it("current prices: a batch that fails doesn't lose the other batch's prices", async () => {
     // 31 tokens: one batch of 30 (answers), one of 1 (refused with 400, not retried).
     const first = mints(30, "OKA");

@@ -105,7 +105,10 @@ async function fetchWithRetry<T>(path: string, key: string): Promise<T> {
       clearTimeout(timer);
     }
     // Rate limits and server hiccups pass; retry them rather than lose the data.
-    if ((res.status === 429 || res.status >= 500) && (await backoff())) continue;
+    if (res.status === 429 || res.status >= 500) {
+      console.warn(`coingecko ${res.status} on ${path.split("/").slice(0, 4).join("/")}, attempt ${attempt + 1}`);
+      if (await backoff()) continue;
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new CoingeckoError(`Coingecko ${res.status} on ${path.split("?")[0]}: ${body.slice(0, 200)}`, res.status);
@@ -122,6 +125,8 @@ interface Page<T> {
 const minute = (ms: number) => new Date(ms).toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
 
 const PARALLEL_WINDOWS = 8; // well inside the 500 requests/minute limit
+/** 30-day windows of one wallet read at once: a year's history plus the year so far is about 20, so all of them. */
+const PARALLEL_WALLET_WINDOWS = 16;
 
 /** Runs `fn` over `items`, at most `limit` at a time. */
 export async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
@@ -159,7 +164,7 @@ async function walletWindows<T>(path: string, extra: Record<string, string>, fro
   }
 
   const results: T[][] = new Array(windows.length);
-  await pool([...windows.keys()], PARALLEL_WINDOWS, async (i) => {
+  await pool([...windows.keys()], PARALLEL_WALLET_WINDOWS, async (i) => {
     results[i] = await fetchWindow(windows[i]);
   });
   return results.flat();
@@ -179,12 +184,18 @@ export function walletTransfersIn(address: string, from: Date, to: Date): Promis
   return walletWindows<WalletTransfer>(`/onchain/networks/solana/wallets/${address}/transfers`, { direction: "in" }, from, to);
 }
 
+/**
+ * The end of a range, in unix seconds, moved on to the next whole hour: a range that ends "now" is then the same request
+ * (and the same cache entry) for the rest of the hour, instead of a new one every second. Daily data is unchanged by it.
+ */
+const hourCeil = (d: Date) => Math.ceil(d.getTime() / 3_600_000) * 3600;
+
 /** Daily price of a listed coin in INR (e.g. "solana", "usd-coin", "tether"). */
 export async function coinInrSeries(coinId: string, from: Date, to: Date): Promise<RateSeries> {
   const q = new URLSearchParams({
     vs_currency: "inr",
     from: String(Math.floor(from.getTime() / 1000) - 3 * 86_400),
-    to: String(Math.floor(to.getTime() / 1000)),
+    to: String(hourCeil(to)),
     interval: "daily",
   });
   const res = await cg<{ prices: [number, number][] }>(`/coins/${coinId}/market_chart/range?${q}`, 6 * 3600 * 1000);
@@ -196,8 +207,8 @@ export async function coinInrSeries(coinId: string, from: Date, to: Date): Promi
  * Empty if the token has no market; throws if the lookup itself failed, so the caller can say so.
  */
 export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise<RateSeries> {
-  const days = Math.min(1000, Math.ceil((to.getTime() - from.getTime()) / DAY_MS) + 2);
-  const before = Math.floor(to.getTime() / 1000) + 86_400;
+  const before = hourCeil(to) + 86_400;
+  const days = Math.min(1000, Math.ceil((before * 1000 - from.getTime()) / DAY_MS) + 1);
   try {
     const res = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
       `/onchain/networks/solana/tokens/${mint}/ohlcv/day?before_timestamp=${before}&limit=${days}&currency=usd`,
