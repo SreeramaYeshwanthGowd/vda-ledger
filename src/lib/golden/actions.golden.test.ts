@@ -118,12 +118,14 @@ describe("golden: /api/actions/tax", () => {
 
   it("POST over the hourly limit: 429 with the same headers", async () => {
     buildReport.mockResolvedValue({ report: computeReport([], rates, "2026-27"), estimated: false, failedMints: 0 });
-    const same = () => new NextRequest("http://localhost/api/actions/tax?fy=2026-27", { method: "POST", headers: { "x-forwarded-for": "198.51.100.250" }, body: JSON.stringify({ account: W }) });
+    // R1-14: counted per wallet as well as per network, so a wallet no earlier test pressed.
+    const FRESH = "So11111111111111111111111111111111111111112";
+    const same = () => new NextRequest("http://localhost/api/actions/tax?fy=2026-27", { method: "POST", headers: { "x-forwarded-for": "198.51.100.250" }, body: JSON.stringify({ account: FRESH }) });
     for (let i = 0; i < 30; i++) expect((await POST(same())).status).toBe(200);
     const res = await POST(same());
     expect(res.status).toBe(429);
     expectActionHeaders(res);
-    expect(await res.json()).toEqual({ message: "Too many checks from this network. Try again in an hour." });
+    expect(await res.json()).toEqual({ message: "Too many checks for this wallet or network. Try again in an hour." });
   });
 });
 

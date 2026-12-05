@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     account = String((await req.json()).account ?? "");
   } catch {}
   if (!isAddress(account)) return actionError("Connect a Solana wallet first.");
-  if (rateLimited(req, "blink")) return actionError("Too many checks from this network. Try again in an hour.", 429);
+  if (rateLimited(req, "blink", account)) return actionError("Too many checks for this wallet or network. Try again in an hour.", 429);
 
   try {
     const pressed = await press(`${account}:${fy}`, runs, resultStore, () => buildReport([account], fy), BUDGET_MS);

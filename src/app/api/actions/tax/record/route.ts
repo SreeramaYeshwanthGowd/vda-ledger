@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   const asOf = req.nextUrl.searchParams.get("asof") ?? undefined;
   const badAsOf = asOf ? asOfError(asOf, fy) : null;
   if (badAsOf) return actionError(badAsOf);
-  if (rateLimited(req, "record")) return actionError("Too many requests from this network. Try again in an hour.", 429);
+  if (rateLimited(req, "record", account)) return actionError("Too many requests for this wallet or network. Try again in an hour.", 429);
 
   try {
     // Usually the result the card was built from is in the store; else work it out again as of the card's time (same

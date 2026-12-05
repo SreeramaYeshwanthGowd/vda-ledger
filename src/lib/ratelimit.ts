@@ -6,6 +6,11 @@ import { env, positiveInt } from "./env";
  * serverless it applies per instance; set RATE_LIMIT_PER_HOUR to tune it.
  */
 const LIMIT = positiveInt(env("RATE_LIMIT_PER_HOUR"), 30);
+/**
+ * With a wallet named (the blink routes), each wallet gets LIMIT an hour and one address up to this many times that:
+ * a blink client may send every user's press from one shared address.
+ */
+const SHARED_ADDRESS_FACTOR = 10;
 const hits = new Map<string, number[]>();
 
 /** Counts one request for `key` in `bucket`; true once it's over the hourly limit. */
@@ -19,7 +24,11 @@ export function overLimit(key: string, bucket: string, limit = LIMIT): boolean {
   return recent.length > limit;
 }
 
-export function rateLimited(req: Request, bucket: string): boolean {
+/** Over the limit for this network, or, when `account` is given, for that wallet (R1-14). */
+export function rateLimited(req: Request, bucket: string, account?: string): boolean {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  return overLimit(ip, bucket);
+  if (!account) return overLimit(ip, bucket);
+  const byAccount = overLimit(`acct:${account}`, bucket);
+  const byAddress = overLimit(ip, bucket, LIMIT * SHARED_ADDRESS_FACTOR);
+  return byAccount || byAddress;
 }

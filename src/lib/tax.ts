@@ -102,6 +102,11 @@ export interface TaxReport {
     incomeFromEstimatedCostInr: number;
     /** losses that Indian law does not let you use */
     ignoredLossInr: number;
+    /**
+     * Taxable income if a sale matched to several purchase lots were one transfer (its lots netted, a loss nil per sale)
+     * instead of one line per lot. An open question for a CA; incomeInr, the per-lot reading, is the cautious one.
+     */
+    incomePerSaleInr: number;
     taxInr: number;
     cessInr: number;
     totalTaxInr: number;
@@ -357,18 +362,21 @@ export function computeReport(
       lots.set(e.mint, q);
     }
     const usd = swapUsdValue(s);
+    // What's left of a lot or a sale below this is floating-point rounding, not tokens: relative to the sale, so a sale
+    // of millions doesn't leave a 1e-10 crumb of a lot to become a line of its own on the next sale (R1-14).
+    const tol = EPS * Math.max(1, s.sold.amount);
     if (!usd) {
       // No value to report, but the tokens still left the wallet: their purchases are used up, oldest first, so a
       // later sale isn't matched to them. What came back has no price, so it gets no purchase lot.
       if (inYear) unpriced.push(s);
       const queue = lots.get(s.sold.mint) ?? [];
       let left = s.sold.amount;
-      while (left > EPS && queue.length) {
+      while (left > tol && queue.length) {
         const take = Math.min(queue[0].amount, left);
         takeCost(queue[0], take);
         queue[0].amount -= take;
         left -= take;
-        if (queue[0].amount <= EPS * Math.max(1, take)) queue.shift();
+        if (queue[0].amount <= tol) queue.shift();
       }
       continue;
     }
@@ -380,15 +388,15 @@ export function computeReport(
     let remaining = s.sold.amount;
     const queue = lots.get(s.sold.mint) ?? [];
     const pieces: { amount: number; cost: number; acquiredOn: string | null; source: VdaRow["costSource"]; note?: string }[] = [];
-    while (remaining > EPS && queue.length) {
+    while (remaining > tol && queue.length) {
       const lot = queue[0];
       const take = Math.min(lot.amount, remaining);
       pieces.push({ amount: take, cost: takeCost(lot, take), acquiredOn: lot.acquiredOn, source: lot.source, note: lot.note });
       lot.amount -= take;
       remaining -= take;
-      if (lot.amount <= EPS * Math.max(1, take)) queue.shift();
+      if (lot.amount <= tol) queue.shift();
     }
-    if (remaining > EPS * Math.max(1, s.sold.amount)) {
+    if (remaining > tol) {
       const m = manual.get(s.sold.mint);
       const series = estimates?.series[s.sold.mint];
       const low = !m && series?.length ? lowestBetween(series, Math.min(firstActivityMs, t.getTime()), t.getTime()) : null;
@@ -408,7 +416,7 @@ export function computeReport(
           cost: Math.round(remaining * low[1]),
           acquiredOn: day,
           source: "estimate",
-          note: `lowest market price between the wallet's first activity and this sale (${day}), the most cautious price in the history we can see`,
+          note: `lowest daily close between the wallet's first activity and this sale (${day}), the most cautious daily price in the history we can see`,
         });
       } else {
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
@@ -500,6 +508,9 @@ export function computeReport(
   }
 
   const sum = (f: (r: VdaRow) => number) => round2(rows.reduce((a, r) => a + f(r), 0));
+  // Each sale's lines netted: the per-sale reading (see incomePerSaleInr).
+  const perSale = new Map<string, number>();
+  for (const r of rows) perSale.set(r.swapId, (perSale.get(r.swapId) ?? 0) + r.gainInr);
   const incomeInr = sum((r) => r.incomeInr);
   const taxInr = round2(incomeInr * TAX_RATE);
   const cessInr = round2(taxInr * CESS_RATE);
@@ -518,6 +529,7 @@ export function computeReport(
       incomeFromUnknownCostInr: sum((r) => (r.costSource === "unknown" ? r.incomeInr : 0)),
       incomeFromEstimatedCostInr: sum((r) => (r.costSource === "estimate" ? r.incomeInr : 0)),
       ignoredLossInr: sum((r) => Math.min(0, r.gainInr)),
+      incomePerSaleInr: round2([...perSale.values()].reduce((a, g) => a + Math.max(0, g), 0)),
       taxInr,
       cessInr,
       totalTaxInr: round2(taxInr + cessInr),
@@ -554,6 +566,12 @@ export function nextAdvanceTax(fy: string, totalTaxInr: number, now = new Date()
   if (fyOf(now) !== fy || totalTaxInr < ADVANCE_TAX_FROM_INR) return null;
   const today = istDate(now.toISOString());
   return advanceTaxSchedule(fy, totalTaxInr).find((i) => i.due >= today) ?? null;
+}
+
+/** The tax on the per-sale reading (incomePerSaleInr): 30% plus the 4% cess, rounded as the headline is. */
+export function perSaleTaxInr(t: { incomePerSaleInr: number }): number {
+  const tax = round2(t.incomePerSaleInr * TAX_RATE);
+  return round2(tax + round2(tax * CESS_RATE));
 }
 
 /** Whole rupees still to pay by an instalment's date, after what's already been paid; never below 0. */

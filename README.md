@@ -41,10 +41,10 @@ Every price and exchange rate in the report comes from Coingecko, and so does th
 |---|---|
 | `/onchain/networks/solana/wallets/{address}/trades` | Every DEX swap the wallet made, with USD prices for both sides at execution. Read in 30-day windows (the endpoint's limit), several in parallel. |
 | `/onchain/networks/solana/wallets/{address}/transfers` | Tokens sent into the wallet, used to estimate what they cost (see below). |
-| `/coins/usd-coin/market_chart/range?vs_currency=inr` | Daily USD→INR rate. |
+| `/coins/usd-coin/market_chart/range?vs_currency=inr` | USDC's rupee price, daily, used as the USD→INR rate (a USDC depeg would show up in it). |
 | `/coins/{solana,tether}/market_chart/range?vs_currency=inr` | SOL and USDT in rupees, for estimates. |
 | `/onchain/networks/solana/tokens/{address}/ohlcv/day` | Daily prices for other tokens, for estimates. |
-| `/onchain/networks/solana/tokens/multi/{addresses}` | Token symbols. |
+| `/onchain/networks/solana/tokens/multi/{addresses}` | Token symbols, logos, pool reserves (for the thin-market flag), 30 tokens a call. |
 | `/onchain/simple/networks/solana/token_price/{addresses}` | Today's price of everything the wallet still holds, for "if you sold everything today". |
 
 Raw trades need some cleaning before they're usable (`src/lib/normalize.ts`). A few things I ran into:
@@ -53,7 +53,7 @@ Raw trades need some cleaning before they're usable (`src/lib/normalize.ts`). A 
 - A Jupiter route like SOL → USDC → BONK, or one split across two pools, comes back as several trades. I net each transaction, so the result is the swap the wallet actually made (SOL → BONK).
 - Now and then the price on one side is way off: $11.80 of SOL buying "$153" of a memecoin. If the two sides differ by more than 3x, the swap is valued from the SOL/USDC/USDT side and marked "price checked".
 
-Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/attribution-guide), every figure is credited "Data provided by Coingecko", linked to the Coingecko API page, next to the data: under the answer, the breakdown table and the "if you sold today" panel, in every page footer, on the result card image (so the credit travels with blinks, Telegram and X previews), in the blink's result text, in the Telegram bot's caption, and at the end of the detailed CSV. The line lives in one place, `src/lib/credit.ts`.
+Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/attribution-guide), every figure is credited "Powered by Coingecko API" (the line the guide lists for on-chain data as well as prices; most of what this app reads is on-chain), linked to the Coingecko API page, next to the data: under the answer, the breakdown table and the "if you sold today" panel, in every page footer, on the result card image (so the credit travels with blinks, Telegram and X previews), in the blink's result text, in the Telegram bot's caption, and at the end of the detailed CSV. The line lives in one place, `src/lib/credit.ts`.
 
 ## How Solana is used
 
@@ -76,7 +76,7 @@ Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/
 This was the hardest part. A lot of what people sell came into the wallet some other way: bought on an exchange and sent over, or held before the history starts. Counting those at ₹0 cost is legally the safe reading, but it can easily double the bill, so the app estimates them:
 
 - **Transfers in:** for a token that's sold beyond what the swap history shows being bought, each transfer of it into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price, and joins the token's swap purchases in time order for FIFO. A token whose sales are all covered by its swap purchases is matched to those alone: its transfers in aren't looked up (that would mean a price history for every such token, on every report).
-- **No transfer record** (native SOL, for example): the cost is the *lowest* market price between the wallet's first activity and the sale, the most cautious price in the history the app can see, and the purchase date can't land after the sale.
+- **No transfer record** (native SOL, for example): the cost is the *lowest daily close* between the wallet's first activity and the sale (Coingecko's daily candles; for SOL, USDC and USDT its daily prices), not the lowest trade of each day, the most cautious price in the history the app can see, and the purchase date can't land after the sale.
 
 Both are estimates, not a floor: a token bought for less before it reached the wallet (on an exchange, or before the wallet's first activity) has a bigger real gain, so its real price should be typed in.
 
@@ -96,6 +96,7 @@ The strict figure, with those tokens at ₹0 cost, is always shown next to the e
 - What you received becomes a new holding at that same value.
 - Costs are matched first-in-first-out, per token, across all the wallets you enter.
 - Income per line is `max(0, sale value − cost)`. Losses are listed with ₹0 income and never subtracted.
+- A sale matched to two or more purchase lots gives one line per lot, each with "nil in case of loss", because the form takes one purchase date per line. That is the cautious reading, and it can only raise the tax. Whether such a sale is one transfer is an open question: if your CA nets the lots within one sale instead, the answer shows that figure too ("If your CA nets lots within one sale: …") whenever it differs.
 - Tax = 30% of total income + 4% cess. No surcharge; from ₹50 lakh of gains the answer says one may apply.
 - Financial years run 1 April to 31 March, Indian time, starting with FY 2022-23, the first year of the 30% rule.
 
@@ -106,7 +107,7 @@ That's section 115BBH of the Income-tax Act 1961, which carries over into the 20
 - **What's covered.** Swaps in Solana trading apps, as Coingecko's wallet-trades feed lists them. Not covered yet: exchange trades, tokens sent out of the wallet (to other people, or to an exchange and sold there: those tokens' purchases stay in the queue, so a later sale here can be matched to them), staking rewards, airdrops as income, NFT sales, SOL spent on network fees, and the surcharge on very high incomes. The app says the same under every report.
 - **Speed.** A wallet's first look reads every swap from Coingecko, all its 30-day windows at once. On a freshly started local production build (5 December) the busy sample's answer (2,162 swaps read) was on screen after 13 s and the casual one's after 9 s. Repeat runs take a few seconds, because what was read is cached in the server's memory (up to 500 responses, the oldest making room).
 - **The blink waits at most 15 seconds.** Wallets spin while a blink works, so a press answers within 15 s, with the figure or a "Still reading this wallet's swaps" card that shows no figure and offers Check again. The report keeps running after that answer (Next's `after()`), but only until Vercel stops the function, 60 s after the press (`maxDuration` in `src/app/api/actions/tax/route.ts`). The busy sample's first press on a fresh local server answered with the figure in 9.3 s and 10.5 s (two runs, 5 December); a finished result is kept 10 minutes, so pressing again or "Record on Solana" answers in under a second. A wallet that needs longer than 60 s gets the "still reading" card: what was read stays cached on that server instance, so a later press is quicker if it reaches the same instance, but on a fresh one it starts over. The 15 s include looking up a kept result (at most 2 s of them), and "Record on Solana" keeps a report it had to start running after it answers, as the check does. Each Coingecko attempt gives up after 15 s and is retried, and all attempts of one call end within 45 s; each Helius call gives up after 20 s and is retried, and the whole chain check stops at 25 s (swaps it couldn't check are named under the report, "Run the report again to retry"); a usage-count call to Upstash is dropped after 3 s; so a hung connection can't hold a run on its own. Reading the swaps and then checking the chain one after the other can still, in the worst case, take longer than Vercel's 60 s for one request. Solana RPC calls (what the wallet holds now, proof lookups, the blockhash for signing) also give up after 15 s but aren't retried: you see an error and can try again. The website splits the work into two requests, so it has more room. The Telegram bot replies within 45 s: with the answer, or with "send the address again in a minute" and no figure.
-- **Per instance.** Rate limits (30 requests an hour per network, for each API route), the response cache and the blink's in-progress runs live in each server instance's memory, so on Vercel they apply per instance, not across all of them. Finished blink results are shared through Upstash when it's set up.
+- **Per instance.** Rate limits (30 requests an hour per network, for each API route; on the blink routes 30 an hour per wallet and 300 per network, since a blink client may send every user's press from one address), the response cache and the blink's in-progress runs live in each server instance's memory, so on Vercel they apply per instance, not across all of them. Finished blink results are shared through Upstash when it's set up.
 - **Listing on /stats** is opt-in: a result is listed only when its owner ticks the box under the share buttons (a POST). The box doesn't prove ownership, so anyone could list any wallet's public figure; it's the same figure anyone can already work out from the address.
 - **Usage counts** need Upstash Redis (`KV_REST_API_URL`, `KV_REST_API_TOKEN`); without it `/stats` says counting is off.
 
@@ -214,7 +215,7 @@ src/lib/tax.ts         the tax engine: FIFO, INR, 30% + cess, CSV exports
 src/lib/normalize.ts   Coingecko trades -> swaps (dedupe, netting, price check)
 src/lib/tree.ts        token > sale > lot rows for the breakdown table
 src/lib/coingecko.ts   API client: 30-day windows, paging, retries, cache
-src/lib/credit.ts      the "Data provided by Coingecko" line and link, used everywhere
+src/lib/credit.ts      the "Powered by Coingecko API" line and link, used everywhere
 src/lib/env.ts         settings, with empty values treated as not set
 src/lib/proof.ts       signed-message proof
 src/lib/anchor.ts      memo format and checks
@@ -233,7 +234,7 @@ The UI uses [Astryx](https://github.com/meta/astryx), Meta's open source design 
 
 ## Running it
 
-You need Node 22.12 or newer (the test runner needs it; Node 24 LTS is a good choice) and a Coingecko API key on the Analyst plan or higher, because the wallet endpoints need it. Long Tail hackathon builders can get Analyst access until 31 December 2026.
+You need Node 22.12 or newer (the test runner needs it; `package.json` says so in `engines`, and `.nvmrc` picks Node 24 LTS for `nvm use`) and a Coingecko API key on the Analyst plan or higher, because the wallet endpoints need it. Long Tail hackathon builders can get Analyst access until 31 December 2026.
 
 ```bash
 git clone https://github.com/SreeramaYeshwanthGowd/vda-ledger.git

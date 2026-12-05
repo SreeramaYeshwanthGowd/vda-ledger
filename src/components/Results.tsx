@@ -18,13 +18,15 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import type { ISODateString } from "@astryxdesign/core/Calendar";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { advanceTaxLeft, fyOf, nextAdvanceTax, surchargeMayApply, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
+import { advanceTaxLeft, fyOf, nextAdvanceTax, perSaleTaxInr, surchargeMayApply, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
+import { answerBadges, perSaleLine, strictLine, taxChangeText } from "@/lib/answer";
+import Disclosure from "./Disclosure";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
 import { count, inr, inrShort, niceDate, perToken, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
-import { allHeldUntraced, DUST_INR, ifSoldToday, liquidityNote, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
-import { CREDIT_URL } from "@/lib/credit";
+import { allHeldUntraced, DUST_INR, ifSoldToday, liquidityNote, unpricedNote, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
+import { CREDIT_TEXT, CREDIT_URL } from "@/lib/credit";
 import { SAMPLE_WALLETS } from "@/lib/samples";
 import type { CostEntry } from "./ReportApp";
 import Waiting from "./Waiting";
@@ -86,9 +88,8 @@ function download(name: string, text: string, type: string) {
 
 const Attribution = () => (
   <Text type="supporting" color="secondary">
-    Data provided by{" "}
     <Link href={CREDIT_URL} isExternalLink>
-      Coingecko
+      {CREDIT_TEXT}
     </Link>
   </Text>
 );
@@ -191,7 +192,7 @@ function SoldToday({ result, data, taxSoFar, usdInr }: { result: IfSoldToday; da
           Each token is matched against your oldest purchases not yet sold, as a real sale would be. Losses on one purchase can&apos;t lower the tax on another.
           {result.holdings.some((h) => h.estimatedAmount > 0) &&
             " Where we can't see a purchase, it's costed as in your answer above: at the price you typed, or the market estimate."}
-          {data.unpricedCount > 0 && ` ${qty(data.unpricedCount)} token${data.unpricedCount === 1 ? " has" : "s have"} no market price and ${data.unpricedCount === 1 ? "is" : "are"} left out.`}
+          {unpricedNote(data) && ` ${unpricedNote(data)}`}
         </Text>
         <Attribution />
       </VStack>
@@ -356,6 +357,8 @@ export default function Results({
   // Advance tax the user says they've already paid this year, to show what's left by the next date.
   const [paid, setPaid] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<{ mint: string; value: number } | null>(null);
+  // The last typed price: which token, and the tax just before it, for "Tax changed ₹71 → ₹818" next to its Apply.
+  const [changed, setChanged] = useState<{ mint: string; fromInr: number } | null>(null);
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
   const undated = report.rows.filter((r) => !r.acquiredOn).length;
   // No swaps at all in the year (priced or not): nothing to break down, file or share.
@@ -429,11 +432,11 @@ export default function Results({
                       : `Your ${inr(-t.ignoredLossInr)} of losses can't lower it: Indian law taxes each gain on its own. If they could, the taxable gain would be ${inr(net)}.`}
                   </Text>
                 )}
-                {(parts.zeroCost >= 1 || parts.estimated >= 1) && (
+                {answerBadges(parts).length > 0 && (
                   <HStack gap={2} wrap="wrap">
-                    <Badge variant="success" label={`${inr(parts.certain)} certain`} />
-                    {parts.estimated >= 1 && <Badge variant="info" label={`${inr(parts.estimated)} from estimated purchase prices`} />}
-                    {parts.zeroCost >= 1 && <Badge variant="warning" label={`${inr(parts.zeroCost)} from tokens counted at ₹0 cost`} />}
+                    {answerBadges(parts).map((b) => (
+                      <Badge key={b.label} variant={b.variant} label={b.label} />
+                    ))}
                   </HStack>
                 )}
                 {surchargeMayApply(t.incomeInr) && (
@@ -442,11 +445,8 @@ export default function Results({
                     included here: ask your CA.
                   </Text>
                 )}
-                {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && (
-                  <Text color="secondary">
-                    Counting every token we can&apos;t trace at ₹0 cost, the strictest reading, it would be {inr(strictTaxInr)}.
-                  </Text>
-                )}
+                {usingEstimates && strictTaxInr > t.totalTaxInr + 1 && <Text color="secondary">{strictLine(strictTaxInr)}</Text>}
+                {perSaleLine(perSaleTaxInr(t), t.totalTaxInr) && <Text color="secondary">{perSaleLine(perSaleTaxInr(t), t.totalTaxInr)}</Text>}
               </VStack>
             ) : noSwaps ? (
               // Nothing to report: say why, and where else to look, instead of a page of ₹0.
@@ -551,18 +551,31 @@ export default function Results({
             // One line until opened: the explanation, the ₹0-cost switch and the price boxes are inside.
           >
             <VStack gap={4} padding={4}>
-              <Text color="secondary">
-                {[
-                  "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
-                  estimatedCount > 0
-                    ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
-                    : "",
-                  stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-                  "Know what you really paid? Type the total you paid for the tokens sold (or switch to Per token) and press Apply (or Enter): everything updates.",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              </Text>
+              {/* Two short lines first, so the first price box is near the top on a phone; the why is one tap away. */}
+              <VStack gap={1}>
+                <Text color="secondary">
+                  {estimatedCount > 0 && stillUnknown > 0
+                    ? "Most are estimated from market prices; the ones marked “No price” count at ₹0 cost."
+                    : estimatedCount > 0
+                      ? "What you paid for them is estimated from market prices."
+                      : stillUnknown > 0
+                        ? "No market price was found for them, so they count at ₹0 cost."
+                        : "They use the prices you typed."}
+                </Text>
+                <Text color="secondary">Know what you paid? Type it and press Apply.</Text>
+                <Disclosure label="Why?">
+                  {[
+                    "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
+                    estimatedCount > 0
+                      ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest daily close since your first activity: an estimate, so if you paid less, your real tax is higher."
+                      : "",
+                    stillUnknown > 0 ? "Counting a token at ₹0 cost makes your tax higher." : "",
+                    "Type the total you paid for the tokens sold (or switch to Per token) and press Apply (or Enter): everything updates.",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </Disclosure>
+              </VStack>
               {canUseEstimates && (
                 <HStack gap={3} vAlign="center" wrap="wrap">
                   <Button
@@ -585,6 +598,7 @@ export default function Results({
                     return;
                   }
                   setConfirm(null);
+                  setChanged({ mint: u.mint, fromInr: t.totalTaxInr });
                   onCost(u.mint, perTokenFrom(value, unit, u.amount));
                 };
                 return (
@@ -626,6 +640,14 @@ export default function Results({
                       />
                     </VStack>
                     <Button variant="secondary" label="Apply" aria-label={`Apply the price for ${u.symbol}`} onClick={applyTyped} />
+                    {/* What the price did to the tax, where the eye is (the headline may be off screen); read out when it changes. */}
+                    <div aria-live="polite" style={{ alignSelf: "center" }}>
+                      {changed?.mint === u.mint && (
+                        <Text weight="semibold" hasTabularNumbers>
+                          {taxChangeText(changed.fromInr, t.totalTaxInr)}
+                        </Text>
+                      )}
+                    </div>
                     {/* The ITR wants a purchase date too; without one that cell stays blank rather than guessed. */}
                     {c && c.inr > 0 && (
                       <DateInput
@@ -656,6 +678,7 @@ export default function Results({
                             onClick={() => {
                               setUnits((m) => ({ ...m, [u.mint]: "total" }));
                               setConfirm(null);
+                              setChanged({ mint: u.mint, fromInr: t.totalTaxInr });
                               onCost(u.mint, perTokenFrom(asking, "total", u.amount));
                             }}
                           />
@@ -665,6 +688,7 @@ export default function Results({
                             label={`No, ${price(asking)} per token`}
                             onClick={() => {
                               setConfirm(null);
+                              setChanged({ mint: u.mint, fromInr: t.totalTaxInr });
                               onCost(u.mint, asking);
                             }}
                           />
@@ -936,11 +960,24 @@ function columnsFor(narrow: boolean, images: Record<string, string>) {
           {n.flags?.includes("repriced") && <Badge variant="info" label="price checked" />}
           {n.flags?.includes("anomalous") && <Badge variant="warning" label="unusual price" />}
           {n.flags?.includes("onchain") && <Badge variant="success" label="checked on-chain" />}
+          {/* A phone has no Cost column: the cost goes under the sale, so sold-for minus cost can still be checked. */}
+          {narrow && (
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              cost {inrShort(n.costInr)}
+            </Text>
+          )}
         </VStack>
       ) : (
-        <Text color="secondary" maxLines={lines}>
-          {n.acquiredOn ? `Bought ${niceDate(n.acquiredOn)}` : n.label}
-        </Text>
+        <VStack gap={0.5}>
+          <Text color="secondary" maxLines={lines}>
+            {n.acquiredOn ? `Bought ${niceDate(n.acquiredOn)}` : n.label}
+          </Text>
+          {narrow && (
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              cost {n.unknownCost ? "₹0 (?)" : inrShort(n.costInr)}
+            </Text>
+          )}
+        </VStack>
       ),
   };
   const amount = {

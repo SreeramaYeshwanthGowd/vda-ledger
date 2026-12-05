@@ -8,7 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
 import { Badge } from "@astryxdesign/core/Badge";
-import { CREDIT_URL } from "@/lib/credit";
+import { CREDIT_TEXT, CREDIT_URL } from "@/lib/credit";
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -44,9 +44,8 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
         {children}
         <VStack as="footer" padding={6} gap={1} hAlign="center" className="border-t border-border print:hidden">
           <Text type="supporting" color="secondary" justify="center">
-            Data provided by{" "}
             <Link href={CREDIT_URL} isExternalLink>
-              Coingecko
+              {CREDIT_TEXT}
             </Link>
             . Not tax advice: check your return with a chartered accountant.
           </Text>

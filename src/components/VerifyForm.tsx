@@ -15,6 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { checkProof, hashesInMessage, sha256Hex, yearInMessage, type Proof } from "@/lib/proof";
 import { checkAnchor, checkRecord, yearsInItrCsv, type AnchorTx } from "@/lib/anchor";
 import { readTxConfirmed } from "@/lib/tx-wait";
+import Disclosure from "./Disclosure";
 
 // `tone`: neither verified nor failed (still confirming, or not found yet), so not shown in red.
 type Result = { ok: boolean; tone?: "info" | "warning"; title?: string; lines: string[]; tx?: string; memo?: string };
@@ -285,14 +286,17 @@ export default function VerifyForm() {
           />
         )}
         {result?.memo && (
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary">
-              The memo as Solana has it (the long code is the file&apos;s SHA-256 fingerprint):
-            </Text>
-            <Text type="code" wordBreak="break-all">
-              {result.memo}
-            </Text>
-          </VStack>
+          // The raw memo is for whoever wants to compare it by hand; a newcomer can skip it.
+          <Disclosure label="Technical details">
+            <VStack gap={1}>
+              <Text type="supporting" color="secondary">
+                The memo as Solana has it (the long code is the file&apos;s SHA-256 fingerprint):
+              </Text>
+              <Text type="code" wordBreak="break-all">
+                {result.memo}
+              </Text>
+            </VStack>
+          </Disclosure>
         )}
         {result?.tx && (
           <Link href={`https://solscan.io/tx/${result.tx}`} isExternalLink>

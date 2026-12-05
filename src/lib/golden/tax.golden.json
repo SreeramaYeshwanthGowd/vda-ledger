@@ -48,7 +48,7 @@
         { "amount": 10, "acquiredOn": "2025-04-05", "transferredOn": "2025-07-01", "costInr": 800, "considerationInr": 1600, "gainInr": 800, "incomeInr": 800, "costSource": "fifo" },
         { "amount": 10, "acquiredOn": "2025-04-06", "transferredOn": "2025-07-01", "costInr": 2400, "considerationInr": 1600, "gainInr": -800, "incomeInr": 0, "costSource": "fifo" }
       ],
-      "totals": { "considerationInr": 6400, "costInr": 6400, "incomeInr": 800, "ignoredLossInr": -800, "taxInr": 240, "cessInr": 9.6, "totalTaxInr": 249.6 }
+      "totals": { "considerationInr": 6400, "costInr": 6400, "incomeInr": 800, "ignoredLossInr": -800, "taxInr": 240, "cessInr": 9.6, "totalTaxInr": 249.6, "incomePerSaleInr": 0 }
     },
     {
       "id": "fifo-partial-lots",
@@ -67,7 +67,7 @@
         { "amount": 5, "acquiredOn": "2025-04-06", "transferredOn": "2025-07-01", "costInr": 800, "considerationInr": 1200, "incomeInr": 400 },
         { "amount": 5, "acquiredOn": "2025-04-06", "transferredOn": "2025-08-01", "costInr": 800, "considerationInr": 1600, "incomeInr": 800 }
       ],
-      "totals": { "incomeInr": 2800, "taxInr": 840, "cessInr": 33.6, "totalTaxInr": 873.6 },
+      "totals": { "incomeInr": 2800, "taxInr": 840, "cessInr": 33.6, "totalTaxInr": 873.6, "incomePerSaleInr": 2800 },
       "openLots": [
         { "mint": "USDC", "amount": 45, "inrPerToken": 80, "acquiredOn": "2025-07-01", "source": "fifo" },
         { "mint": "USDC", "amount": 20, "inrPerToken": 80, "acquiredOn": "2025-08-01", "source": "fifo" }

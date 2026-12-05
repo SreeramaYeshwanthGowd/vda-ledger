@@ -29,22 +29,27 @@ export interface ReportData {
 
 const MAX_PRICED = 150; // 5 price calls; memecoin wallets can hold hundreds of dust tokens
 
-/** What the wallets hold right now, with today's USD prices from Coingecko. See src/lib/holdings.ts. */
-export async function loadHoldings(wallets: string[]): Promise<HoldingsData> {
+/**
+ * What the wallets hold right now, with today's USD prices from Coingecko. See src/lib/holdings.ts. `first`: tokens to
+ * price before the rest (those with purchases not yet sold, which "if you sold today" can match), after SOL.
+ */
+export async function loadHoldings(wallets: string[], first: string[] = []): Promise<HoldingsData> {
   const perWallet = await Promise.all(wallets.map(walletBalances));
   const total = new Map<string, number>();
   for (const m of perWallet) for (const [mint, n] of m) total.set(mint, (total.get(mint) ?? 0) + n);
   const mints = [...total.keys()];
-  // SOL first, so it's always priced.
-  const toPrice = [WSOL, ...mints.filter((m) => m !== WSOL)].filter((m) => total.has(m)).slice(0, MAX_PRICED);
+  // SOL first, so it's always priced; then the tokens asked for first; then the rest, up to MAX_PRICED.
+  const toPrice = [...new Set([WSOL, ...first, ...mints])].filter((m) => total.has(m)).slice(0, MAX_PRICED);
   // One /tokens/multi call per 30 gives the symbols and, at no extra cost, how much each token's pools hold.
   const [usdPrices, info] = await Promise.all([tokenUsdNow(toPrice), tokenInfo(toPrice)]);
   const priced = [...info].filter(([m]) => m in usdPrices);
+  const looked = new Set(toPrice);
   return {
     balances: mints.map((mint) => ({ mint, amount: total.get(mint)! })),
     usdPrices,
     pricedAt: new Date().toISOString(),
-    unpricedCount: mints.filter((m) => !(m in usdPrices)).length,
+    unpricedCount: toPrice.filter((m) => !(m in usdPrices)).length,
+    overCapCount: mints.filter((m) => !looked.has(m)).length,
     symbols: Object.fromEntries(priced.map(([m, i]) => [m, i.symbol])),
     reserveUsd: Object.fromEntries(priced.filter(([, i]) => i.reserveUsd !== undefined).map(([m, i]) => [m, i.reserveUsd!])),
   };

@@ -282,7 +282,7 @@ describe("outputs", () => {
     expect(lines[0]).toContain("Date of acquisition");
     expect(lines[1].startsWith("1,Unknown,2025-08-01,Capital Gain,0.00,8000.00,8000.00,BONK")).toBe(true);
     // Coingecko's attribution guide: an approved line, linked, with the data.
-    expect(lines.at(-1)).toBe("Data provided by Coingecko (https://www.coingecko.com/en/api?utm_source=vda-ledger&utm_medium=referral)");
+    expect(lines.at(-1)).toBe("Powered by Coingecko API (https://www.coingecko.com/en/api?utm_source=vda-ledger&utm_medium=referral)");
 
     const efile = toEfilingCsv(computeReport(swaps, flat, "2025-26", [{ mint: "BONK", inrPerToken: 5.4, acquiredOn: "2024-11-01" }])).split("\n");
     expect(efile[0].split('","')).toHaveLength(7);
@@ -310,6 +310,7 @@ describe("outputs", () => {
       incomeFromUnknownCostInr: unknown,
       incomeFromEstimatedCostInr: estimated,
       ignoredLossInr: 0,
+      incomePerSaleInr: 0,
       taxInr: 0,
       cessInr: 0,
       totalTaxInr,

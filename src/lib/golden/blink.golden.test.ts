@@ -24,7 +24,7 @@ const built = (swaps: Swap[], manual: ManualCost[] = [], est?: Estimates, failed
   failedMints,
 });
 const OPEN = { type: "external-link", label: "See every swap and download for ITR", href: `/api/actions/tax/open?fy=${FY}` };
-const END = "Not tax advice. Data provided by Coingecko.";
+const END = "Not tax advice. Powered by Coingecko API.";
 
 describe("golden: blink cards", () => {
   it("a gain: title, sentence, links and a signed card with the same figures", async () => {

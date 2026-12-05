@@ -119,7 +119,7 @@ describe("the cards", () => {
     const card = await resultAction(ORIGIN, FY, built);
     expect(card.title).toBe(`You owe about ${inr(t.totalTaxInr)} for FY ${FY}`);
     expect(card.description).toContain(`30% of ${inr(t.incomeInr)} in taxable gains from ${built.report.swapsInYear} swaps`);
-    expect(card.description).toMatch(/Data provided by Coingecko\.$/);
+    expect(card.description).toMatch(/Powered by Coingecko API\.$/);
     const icon = new URL(card.icon);
     expect(icon.searchParams.get("tax")).toBe(String(Math.round(t.totalTaxInr)));
     expect(icon.searchParams.get("gains")).toBe(String(Math.round(t.incomeInr)));

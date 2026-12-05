@@ -7,7 +7,7 @@ const { upstashStore } = await import("../result-store");
 const { RESULT_TTL_MS } = await import("../blink");
 
 const summary = {
-  totals: { considerationInr: 20000, costInr: 8000, incomeInr: 12000, incomeFromUnknownCostInr: 0, incomeFromEstimatedCostInr: 0, ignoredLossInr: 0, taxInr: 3600, cessInr: 144, totalTaxInr: 3744 },
+  totals: { considerationInr: 20000, costInr: 8000, incomeInr: 12000, incomeFromUnknownCostInr: 0, incomeFromEstimatedCostInr: 0, ignoredLossInr: 0, incomePerSaleInr: 12000, taxInr: 3600, cessInr: 144, totalTaxInr: 3744 },
   swapsInYear: 2,
   estimated: false,
   failedMints: 0,

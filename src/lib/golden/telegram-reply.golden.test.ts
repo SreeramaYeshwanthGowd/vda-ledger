@@ -27,7 +27,7 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 const { POST } = await import("@/app/api/telegram/route");
 
 const W = "H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC";
-const CREDIT = '<a href="https://www.coingecko.com/en/api?utm_source=vda-ledger&amp;utm_medium=referral">Data provided by Coingecko</a>';
+const CREDIT = '<a href="https://www.coingecko.com/en/api?utm_source=vda-ledger&amp;utm_medium=referral">Powered by Coingecko API</a>';
 const FOOT = `\n\nWallet H4os…VRRC. Not tax advice.\n${CREDIT}`;
 let person = 5000;
 

@@ -24,11 +24,12 @@ describe("golden: if sold today", () => {
 
   it("flags a holding the market can't absorb at today's price (F8)", () => {
     // Worth ₹2,21,107; the token's pools hold $500 in all, ₹45,000 at ₹90/USD: selling it would move the price a lot.
-    expect(liquidityNote(221107, 500, 90)).toBe("may not sell at this price: about ₹45,000 of liquidity");
+    // R1-6: the note says the share of the market and what a sale would do, not just a reserve figure (which read as reassurance).
+    expect(liquidityNote(221107, 500, 90)).toBe("worth more than this token's whole market (about ₹45,000); a sale this size would move the price");
     // $10,00,000 of reserves (₹9 crore): no note. From 5% of the reserves the note shows: on a constant-product pool,
     // selling a share s of its total reserves fetches 2s/(1+2s) less than today's price, about 9% at s = 5%.
     expect(liquidityNote(221107, 1_000_000, 90)).toBeNull();
-    expect(liquidityNote(4500, 1000, 90)).toBe("may not sell at this price: about ₹90,000 of liquidity");
+    expect(liquidityNote(4500, 1000, 90)).toBe("about 5% of this token's market; a sale this size would move the price");
     expect(liquidityNote(4499, 1000, 90)).toBeNull();
     // No reserve figure: say nothing rather than guess.
     expect(liquidityNote(221107, undefined, 90)).toBeNull();

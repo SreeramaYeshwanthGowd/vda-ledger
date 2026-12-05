@@ -40,6 +40,26 @@ describe("golden: docs match the code (F3)", () => {
     expect(readme).toMatch(/Every price .*comes from Coingecko/);
   });
 
+  it("R1-5: credits Coingecko with the line its guide approves for on-chain data, and names the price it really uses", () => {
+    expect(readme.match(/Data provided by Coingecko/g) ?? []).toHaveLength(0);
+    expect(readme.match(/lowest market price/g) ?? []).toHaveLength(0);
+    expect(readme).toContain("Powered by Coingecko API");
+    expect(readme).toContain("lowest daily close");
+    expect(readme).toMatch(/USDC's rupee price, daily/);
+    expect(readme).toMatch(/symbols, logos, pool reserves/);
+  });
+
+  it("R1-4: the rules name the open question of one sale over two purchase lots", () => {
+    const rules = readme.slice(readme.indexOf("## The rules it applies"), readme.indexOf("## Limits"));
+    expect(rules).toMatch(/nets? the lots within one sale/);
+  });
+
+  it("R1-14: the Node version the README asks for is in package.json engines and .nvmrc", () => {
+    expect(readme).toMatch(/Node 22\.12 or newer/);
+    expect(JSON.parse(read("package.json")).engines).toEqual({ node: ">=22.12.0" });
+    expect(read(".nvmrc").trim()).toBe("24");
+  });
+
   it("answers 'why not KoinX?' and says sales on an exchange aren't covered", () => {
     expect(readme).toMatch(/KoinX/);
     expect(readme).toMatch(/to an exchange/);

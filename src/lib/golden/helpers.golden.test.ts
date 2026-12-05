@@ -96,7 +96,9 @@ describe("golden: /stats channel badges", () => {
 
 describe("golden: Coingecko credit and sample wallets", () => {
   it("the credit line and its link", () => {
-    expect(CREDIT_TEXT).toBe("Data provided by Coingecko");
+    // R1-5: the attribution guide approves "Data provided by Coingecko" for its price data only; "Powered by Coingecko API"
+    // covers on-chain data too, which is most of what this app uses.
+    expect(CREDIT_TEXT).toBe("Powered by Coingecko API");
     expect(new URL(CREDIT_URL).host).toBe("www.coingecko.com");
     expect(new URL(CREDIT_URL).searchParams.get("utm_source")).toBe("vda-ledger");
   });

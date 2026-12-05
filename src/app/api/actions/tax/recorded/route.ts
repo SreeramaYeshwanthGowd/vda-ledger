@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   const sig = fromCallback ? String(body.signature) : (p.get("sig") ?? "");
   if (!isAddress(account)) return actionError("Connect a Solana wallet first.");
   if (!isSignature(sig)) return actionError("That isn't a Solana transaction signature.");
-  if (rateLimited(req, "recorded")) return actionError("Too many requests from this network. Try again in an hour.", 429);
+  if (rateLimited(req, "recorded", account)) return actionError("Too many requests for this wallet or network. Try again in an hour.", 429);
 
   const origin = req.nextUrl.origin;
   const host = req.nextUrl.host;

@@ -231,7 +231,9 @@ export default function ReportApp() {
   /** What the wallets hold now, at today's prices, for "if you sold everything today". Optional: on failure the panel just doesn't show. */
   async function fetchHoldings(d: ApiData) {
     try {
-      const res = await fetch(`/api/holdings?${new URLSearchParams({ wallets: d.wallets.join(",") })}`);
+      // Tokens with purchases not yet sold are priced first: they're what "if you sold today" can match (150 at most).
+      const first = [...new Set(computeReport(d.swaps, d.rates, d.fy).openLots.map((l) => l.mint))].slice(0, 150);
+      const res = await fetch(`/api/holdings?${new URLSearchParams({ wallets: d.wallets.join(","), ...(first.length ? { first: first.join(",") } : {}) })}`);
       if (!res.ok) return;
       setHoldings({ forReport: d.generatedAt, data: await res.json() });
     } catch {

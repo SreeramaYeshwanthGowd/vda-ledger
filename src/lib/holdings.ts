@@ -18,8 +18,10 @@ export interface HoldingsData {
   usdPrices: Record<string, number>;
   /** when the prices were read (ISO) */
   pricedAt: string;
-  /** held tokens that were not priced (too many to look up, or no market) */
+  /** held tokens that were looked up and have no market price */
   unpricedCount: number;
+  /** held tokens not looked up at all: past the 150 that get priced */
+  overCapCount?: number;
   /** symbols for priced tokens */
   symbols: Record<string, string>;
   /** USD held in each priced token's pools (Coingecko total_reserve_in_usd), where known */
@@ -90,7 +92,20 @@ export function liquidityNote(valueInr: number, reserveUsd: number | undefined, 
   if (reserveUsd === undefined || !(usdInr > 0)) return null;
   const reserveInr = reserveUsd * usdInr;
   if (valueInr < THIN_MARKET_SHARE * reserveInr) return null;
-  return `may not sell at this price: about ${inr(reserveInr)} of liquidity`;
+  const effect = "a sale this size would move the price";
+  if (valueInr > reserveInr) return `worth more than this token's whole market (about ${inr(reserveInr)}); ${effect}`;
+  const pct = Math.round((valueInr / reserveInr) * 1000) / 10;
+  return `about ${String(pct).replace(/\.0$/, "")}% of this token's market; ${effect}`;
+}
+
+/** Why some holdings are left out of "if you sold today": no market price, or past the 150 that get priced. */
+export function unpricedNote({ unpricedCount: none, overCapCount: over = 0 }: { unpricedCount: number; overCapCount?: number }): string {
+  const noPrice = (n: number) => `${n} token${n === 1 ? " has" : "s have"} no market price`;
+  const notPriced = (n: number) => `${n} token${n === 1 ? " wasn't" : "s weren't"} priced (over 150 held)`;
+  if (none && over) return `${noPrice(none)}, and ${over} weren't priced (over 150 held); they're left out.`;
+  if (none) return `${noPrice(none)} and ${none === 1 ? "is" : "are"} left out.`;
+  if (over) return `${notPriced(over)} and ${over === 1 ? "is" : "are"} left out.`;
+  return "";
 }
 
 /** True when everything held (that has a price) came in without a purchase we can see, and is counted at ₹0 cost. */
