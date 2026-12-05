@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ifSoldToday } from "../holdings";
+import { allHeldUntraced, ifSoldToday } from "../holdings";
 import type { OpenLot } from "../tax";
 
 // Golden fixtures for "if you sold everything today". 1 USD = ₹80. Expected values by hand.
@@ -20,6 +20,16 @@ describe("golden: if sold today", () => {
     const r = ifSoldToday([lot("JUP", 10, 100)], [{ mint: "JUP", amount: 15 }], { JUP: 2 }, 80, {}, (m) => (m === "JUP" ? 120 : null));
     expect(r.holdings[0]).toMatchObject({ costInr: 1600, incomeInr: 800, unknownCostAmount: 0, estimatedAmount: 5 });
     expect(r).toMatchObject({ incomeInr: 800, incomeFromUnknownCostInr: 0, extraTaxInr: 250 });
+  });
+
+  it("says 'what you hold came in without a swap' only when all of it did (GB-6)", () => {
+    // WAR: 1,000 bought by swap at ₹300, now ₹200 each: worth ₹2,00,000, no gain. DUST: 1 token worth ₹50, no purchase seen.
+    // Every rupee of gain is from DUST, but nearly all of the value was bought by swap: not "all untraced".
+    const mixed = ifSoldToday([lot("WAR", 1000, 300)], [{ mint: "WAR", amount: 1000 }, { mint: "DUST", amount: 1 }], { WAR: 2.5, DUST: 0.625 }, 80);
+    expect(mixed).toMatchObject({ valueInr: 200050, incomeInr: 50, incomeFromUnknownCostInr: 50 });
+    expect(allHeldUntraced(mixed)).toBe(false);
+    const onlyDust = ifSoldToday([], [{ mint: "DUST", amount: 1 }], { DUST: 0.625 }, 80);
+    expect(allHeldUntraced(onlyDust)).toBe(true);
   });
 
   it("lists the five biggest holdings worth ₹100 or more, puts the rest on one line, and the lines add up to the totals", () => {

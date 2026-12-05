@@ -23,7 +23,7 @@ import { buildTree, type TreeNode } from "@/lib/tree";
 import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
 import { count, inr, inr2, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
-import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
+import { allHeldUntraced, DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
 import { SAMPLE_WALLETS } from "@/lib/samples";
 import type { CostEntry } from "./ReportApp";
@@ -109,8 +109,8 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   // Tokens that arrived without a swap we can see count at ₹0 cost, so the extra tax is a ceiling, not an estimate.
   const untraced = result.incomeFromUnknownCostInr > 0;
-  // Every gain comes from such tokens (say, coins moved in from an exchange): lead with what we can't see, not a scary figure.
-  const allUntraced = untraced && result.incomeFromUnknownCostInr >= result.incomeInr - 1;
+  // Everything held came in that way (say, coins moved in from an exchange): lead with what we can't see, not a scary figure.
+  const allUntraced = allHeldUntraced(result);
   return (
     <Card padding={6} elevation="low">
       <VStack gap={4}>

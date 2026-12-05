@@ -71,6 +71,11 @@ export const LINES_SHOWN = 5;
 
 export { apportion };
 
+/** True when everything held (that has a price) came in without a purchase we can see, and is counted at ₹0 cost. */
+export function allHeldUntraced(r: IfSoldToday): boolean {
+  return r.incomeFromUnknownCostInr > 0 && r.holdings.every((h) => h.unknownCostAmount >= h.amount * (1 - 1e-9));
+}
+
 export function ifSoldToday(
   openLots: OpenLot[],
   balances: Balance[],

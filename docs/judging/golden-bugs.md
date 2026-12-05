@@ -10,6 +10,7 @@ fixture pass.
 | GB-2 | tax engine: whole-rupee rounding | one lot of 3 JUP costing ₹100, sold one at a time (`rounding-a-lot-cost-is-spent-in-full`) | costs 33, 34, 33 = ₹100 (rounded cumulatively per lot) | 33 + 33 + 33 = ₹99 of a ₹100 purchase | ce62458 |
 | GB-3 | advance tax | tax ₹5,72,308, now 16 Dec 2026 00:00 IST (15 Dec 18:30 UTC) | next instalment 15 Mar 2027 | 15 Dec 2026 (the date was taken in UTC, so for 5½ hours after midnight in India a passed date was shown as next) | ce62458; `nextAdvanceTax()` in tax.ts |
 | GB-4 | blink, Telegram, card image, share text, answer heading | a report with 1 swap | "from 1 swap"; "Your swap made no gain." | "from 1 swaps"; "None of your 1 swaps made a gain. They still go…" | the commit after ce62458 ("one swap, not 1 swaps"); `count()` in format.ts |
+| GB-6 | "if you sold today" copy | busy sample, 5 Dec: Warren ₹1,99,213 bought by swap (no gain) + 20 small balances with no visible purchase (₹213 gain) | "what you hold is worth ₹2,00,802 … would add up to ₹67" plus "₹… of what you hold came in without a swap we can see" | "What this wallet holds is worth ₹2,00,802 … but it came in without a swap we can see": all of it, because every rupee of *gain* was untraced | the commit after F10 ("only when all of it did"); `allHeldUntraced()` in holdings.ts |
 | GB-5 | blink | 1 token whose prices failed to load | "Prices for 1 token couldn't be loaded just now, so it counts at ₹0 cost…" | "…so they count…" | same commit as GB-4 |
 
 ## Checked and agreed (no change)
