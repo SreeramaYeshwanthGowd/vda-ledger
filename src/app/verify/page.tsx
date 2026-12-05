@@ -13,7 +13,7 @@ export default function VerifyPage() {
       <VStack gap={6} paddingBlock={6}>
         <VStack gap={2}>
           <Heading level={1}>Verify a Schedule VDA report</Heading>
-          <Text type="large" color="secondary">
+          <Text type="large" weight="normal" color="secondary">
             For chartered accountants and reviewers. Add the proof file and the CSV you were given, or the Solana transaction from &ldquo;Record on Solana&rdquo;. We
             check, in your browser, that the wallet&apos;s owner signed this exact file. Your files are not uploaded.
           </Text>

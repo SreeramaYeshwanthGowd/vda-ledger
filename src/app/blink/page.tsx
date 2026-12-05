@@ -14,7 +14,7 @@ export default function BlinkPage() {
         <VStack gap={6} paddingBlock={6}>
           <VStack gap={2}>
             <Heading level={1}>Your tax, from a link</Heading>
-            <Text type="large" color="secondary">
+            <Text type="large" weight="normal" color="secondary">
               Share{" "}
               <Text type="large" as="span" weight="semibold">
                 vda-ledger.vercel.app/tax

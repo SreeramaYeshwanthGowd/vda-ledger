@@ -13,7 +13,6 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Banner } from "@astryxdesign/core/Banner";
-import { Badge } from "@astryxdesign/core/Badge";
 import { Divider } from "@astryxdesign/core/Divider";
 import type { HoldingsData } from "@/lib/holdings";
 import { computeReport, estimateInputs, fyBounds, fyError, fyOf, istDate, previousFy, rateAt, swapsInFy, withoutSwapTransfers, toEfilingCsv, toScheduleVdaCsv, untracedCostAt, type Estimates, type IncomeHead, type ManualCost, type RateSeries, type Swap, type TaxReport } from "@/lib/tax";
@@ -333,24 +332,30 @@ export default function ReportApp() {
       /* Form-two-column: the context on one flank, the form opposite. */
       <Grid columns={{ minWidth: 380, repeat: "fit" }} gap={10} align="start" className="print:hidden">
         <VStack gap={4}>
-          <Badge variant="orange" label="For crypto users in India" />
+          <Text type="supporting" color="secondary">
+            For crypto users in India
+          </Text>
           <Heading level={1} type="display-2" textWrap="balance">
             How much tax do you owe on your Solana trades?
           </Heading>
-          <Text type="large" color="secondary" textWrap="pretty" className="max-sm:hidden">
+          <Text type="large" weight="normal" color="secondary" textWrap="pretty" className="max-sm:hidden">
             In India, every swap counts as selling a coin, even one token for another, and the profit is taxed. Paste a wallet address or connect your wallet: we price
             each swap at the moment it happened, in rupees at that day&apos;s rate, work out the tax, and fill in the crypto section of your income-tax return for you.
           </Text>
           {/* On a phone the first thing to press (a sample wallet) has to be on the first screen: a shorter lede, no badges. */}
-          <Text type="large" color="secondary" textWrap="pretty" className="sm:hidden">
+          <Text type="large" weight="normal" color="secondary" textWrap="pretty" className="sm:hidden">
             In India every swap is a sale, even token to token, and the profit is taxed. Paste a wallet address, or try a sample below.
           </Text>
-          <HStack gap={2} wrap="wrap" className="max-sm:hidden">
-            <Badge variant="neutral" label="Flat 30% tax, plus 4% cess" />
-            <Badge variant="neutral" label="Oldest coins sold first" />
-            <Badge variant="neutral" label="File ready for your return" />
-            <Badge variant="neutral" label="Proof the wallet is yours" />
-          </HStack>
+          <Text type="supporting" color="secondary" className="max-sm:hidden">
+            Flat 30% tax, plus 4% cess · Oldest coins sold first · File ready for your return · Proof the wallet is yours
+          </Text>
+          {/* On a two-column screen the open-in-wallet QR sits under the hero, so the form card is no taller than this
+              column; below lg it stays in the form card (and the QR is hidden on phones). */}
+          {available.length === 0 && (
+            <div className="hidden lg:block" style={{ paddingTop: 8 }}>
+              <OpenInWallet path="/" />
+            </div>
+          )}
         </VStack>
 
         <Card padding={6} elevation="low">
@@ -473,10 +478,12 @@ export default function ReportApp() {
             {error && <Banner status="error" title={error} collapsible={false} />}
             {/* Below the button, so the button and any error stay in view on a laptop screen. */}
             {available.length === 0 && (
-              <>
-                <Divider />
-                <OpenInWallet path="/" />
-              </>
+              <div className="lg:hidden">
+                <VStack gap={5}>
+                  <Divider />
+                  <OpenInWallet path="/" />
+                </VStack>
+              </div>
             )}
           </VStack>
         </Card>

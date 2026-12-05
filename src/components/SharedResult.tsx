@@ -17,7 +17,7 @@ export default function SharedResult({ cardSrc, wallet, fy }: { cardSrc: string;
         <VStack gap={6} paddingBlock={6}>
           <VStack gap={2}>
             <Heading level={1}>Someone shared their crypto tax</Heading>
-            <Text type="large" color="secondary">
+            <Text type="large" weight="normal" color="secondary">
               In India every swap is a taxable sale, even one token for another, and profit is taxed at 30%. VDA Ledger prices each Solana swap at the moment it
               happened, in rupees at that day&apos;s rate, and fills in the crypto section of your tax return.
             </Text>
