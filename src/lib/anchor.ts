@@ -30,6 +30,20 @@ export interface AnchorCheck {
 }
 
 /**
+ * A record made from the blink ("Record on Solana"), checked from its transaction alone: who signed it, for which year,
+ * and whether `fileSha256` (the ITR file the user has) is the one it names. Null `fileSha256`: no file to compare yet.
+ */
+export function checkRecord(tx: AnchorTx, fileSha256: string | null): AnchorCheck & { wallet?: string; fy?: string } {
+  if (!tx.ok) return { ok: false, reason: "The transaction failed on chain." };
+  const parsed = tx.memo ? parseAnchorMemo(tx.memo) : null;
+  if (!parsed) return { ok: false, reason: "The transaction has no VDA Ledger memo." };
+  const wallet = tx.signers[0];
+  if (fileSha256 === null) return { ok: true, wallet, fy: parsed.fy, reason: `Recorded by wallet ${wallet}. Add the ITR file to check it's the same one.` };
+  if (parsed.sha256 !== fileSha256) return { ok: false, wallet, fy: parsed.fy, reason: "The memo names a different file." };
+  return { ok: true, wallet, fy: parsed.fy, reason: `The file matches the record signed by wallet ${wallet}.` };
+}
+
+/**
  * Does this transaction anchor one of these files, for this financial year, signed by one of these wallets?
  * Pass [] to skip the file check, and no `fy` to skip the year check.
  */

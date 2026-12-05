@@ -56,7 +56,7 @@ Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/
 
 ## How Solana is used
 
-- **Blink.** `https://vda-ledger.vercel.app/tax` is a Solana Action. In a blink-aware wallet or on X it renders as a card: connect, pick the year, and the card turns into your tax for that year, with a button to the full report. Nothing is signed and it needs no SOL. To try it without a blink-aware wallet, [vda-ledger.vercel.app/blink](https://vda-ledger.vercel.app/blink) draws the same card straight from the action's API, and has a sample-wallet button. The result card's image is signed, so a hand-edited URL can't make it show a different number. The routes are in `src/app/api/actions/tax/`, and they use the same code as the website, so both give the same number.
+- **Blink.** `https://vda-ledger.vercel.app/tax` is a Solana Action. In a blink-aware wallet or on X it renders as a card: connect, pick the year, and the card turns into your tax for that year, with a button to the full report. Nothing is signed and it needs no SOL. To try it without a blink-aware wallet, [vda-ledger.vercel.app/blink](https://vda-ledger.vercel.app/blink) draws the same card straight from the action's API, and has a sample-wallet button. The result card's image is signed, so a hand-edited URL can't make it show a different number. The result card also has **Record on Solana**: `/api/actions/tax/record` answers with an unsigned transaction, one Memo instruction `vda-ledger:v1:fy=<year>:sha256=<SHA-256 of the ITR file>` paid by your wallet, which your wallet shows you to sign (a network fee of about 0.000005 SOL); "Check by transaction" on `/verify` then checks the ITR file against it. The server never signs or sends anything. Finished blink results are kept for 10 minutes (in Upstash when it's set up, so every server instance sees them), which is what lets "Check again" and "Record on Solana" answer at once. The routes are in `src/app/api/actions/tax/`, and they use the same code as the website, so both give the same number.
 
   <img src="docs/screenshots/4-blink.jpg" alt="The blink preview: the Solana Action's card after 'FY 2026-27 so far' with the sample wallet" width="640">
 
@@ -197,7 +197,7 @@ flowchart LR
 | Website | `src/app/page.tsx`, `src/components/*` |
 | API routes | `/api/report`, `/api/estimate`, `/api/holdings`, `/api/share`, `/api/solana`, `/api/stats/proof` |
 | Telegram bot | `/api/telegram` |
-| Solana Action | `/api/actions/tax`, `/actions.json` |
+| Solana Action | `/api/actions/tax`, `/api/actions/tax/record`, `/actions.json` |
 | Report pipeline | `src/lib/report-data.ts` |
 | Usage page | `/stats`, `src/lib/stats.ts` |
 

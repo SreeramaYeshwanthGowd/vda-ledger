@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
-import { anchorMemo, checkAnchor, parseAnchorMemo, type AnchorTx } from "../anchor";
+import { anchorMemo, checkAnchor, checkRecord, parseAnchorMemo, type AnchorTx } from "../anchor";
 import { checkProof, hashesInMessage, proofMessage, sha256Hex, walletsInMessage, yearInMessage } from "../proof";
 import { buildTree } from "../tree";
 import { computeReport, type RateSeries, type Swap } from "../tax";
@@ -79,6 +79,18 @@ describe("golden: memo on Solana", () => {
     const older = { ...tx, memo: `vda-ledger:v1:fy=2025-26:sha256=${ABC}` };
     expect(checkAnchor(older, "W", [ABC], yearInMessage(message))).toEqual({ ok: false, reason: "The memo names a different year." });
     expect(checkAnchor(tx, "W", [ABC], "2026-27")).toEqual({ ok: true, reason: "Recorded on Solana by this wallet." });
+  });
+});
+
+describe("golden: checking a record made from the blink, by its transaction (F13)", () => {
+  const tx: AnchorTx = { signature: "sig", memo: `vda-ledger:v1:fy=2026-27:sha256=${ABC}`, signers: ["W"], blockTime: 1796299995, slot: 1, ok: true };
+
+  it("names the wallet that signed, and says whether the file matches", () => {
+    expect(checkRecord(tx, ABC)).toEqual({ ok: true, wallet: "W", fy: "2026-27", reason: "The file matches the record signed by wallet W." });
+    expect(checkRecord(tx, "c".repeat(64))).toEqual({ ok: false, wallet: "W", fy: "2026-27", reason: "The memo names a different file." });
+    expect(checkRecord(tx, null)).toEqual({ ok: true, wallet: "W", fy: "2026-27", reason: "Recorded by wallet W. Add the ITR file to check it's the same one." });
+    expect(checkRecord({ ...tx, ok: false }, ABC)).toMatchObject({ ok: false, reason: "The transaction failed on chain." });
+    expect(checkRecord({ ...tx, memo: "gm" }, ABC)).toMatchObject({ ok: false, reason: "The transaction has no VDA Ledger memo." });
   });
 });
 

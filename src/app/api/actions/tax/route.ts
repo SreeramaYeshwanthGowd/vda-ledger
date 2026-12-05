@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     icon: await cardUrl(origin),
     title: "How much crypto tax do you owe in India?",
     description:
-      "Every swap on Solana is a taxable sale in India, even token to token, and the profit is taxed at 30%. Connect your wallet to see your tax for the year, with each swap priced at the moment it happened, in rupees at that day's rate. Read-only: nothing is signed and no funds move.",
+      "Every swap on Solana is a taxable sale in India, even token to token, and the profit is taxed at 30%. Connect your wallet to see your tax for the year, with each swap priced at the moment it happened, in rupees at that day's rate. Checking is read-only: nothing is signed and no funds move. Afterwards you can record the result on Solana, if you choose to sign.",
     label: "Check my tax",
     links: {
       actions: [

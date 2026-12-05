@@ -1,7 +1,8 @@
 import { cardUrl, type Action } from "./actions";
 import { CREDIT_TEXT } from "./credit";
 import { count, inr, qty } from "./format";
-import { taxParts, type TaxReport } from "./tax";
+import { sha256Hex } from "./proof";
+import { taxParts, toEfilingCsv, type TaxReport } from "./tax";
 
 // The blink's answer, kept apart from the route so its rules can be tested: a press never waits longer
 // than BUDGET_MS, and a card shows a figure only once the full report behind it is ready.
@@ -52,6 +53,8 @@ export interface CardSummary {
   failedMints: number;
   /** when the report was finished (ISO) */
   at: string;
+  /** SHA-256 of the report's ITR file (toEfilingCsv, capital gains): what "Record on Solana" writes in the memo */
+  csvSha256?: string;
 }
 
 export const summarize = ({ report, estimated, failedMints }: Built): CardSummary => ({
@@ -102,7 +105,8 @@ export async function press(key: string, runs: Map<string, Promise<CardSummary>>
   const stored = await store.get(key).catch(() => null);
   if (stored) return { kind: "result", summary: stored };
   const work = shared(runs, key, async () => {
-    const summary = summarize(await build());
+    const built = await build();
+    const summary = { ...summarize(built), csvSha256: await sha256Hex(toEfilingCsv(built.report)) };
     await store.set(key, summary).catch(() => undefined);
     return summary;
   });
@@ -152,7 +156,9 @@ export async function resultAction(origin: string, fy: string, from: Built | Car
       .filter(Boolean)
       .join(" "),
     label: "Open the full report",
-    links: { actions: [open] },
+    // "Record on Solana": the wallet signs a memo with the ITR file's SHA-256 (see the record route). The only button that
+    // asks for a signature, and it says so.
+    links: { actions: [open, { type: "transaction", label: "Record on Solana", href: `/api/actions/tax/record?fy=${fy}` }] },
   };
 }
 

@@ -36,7 +36,7 @@ describe("golden: blink cards", () => {
       title: "You owe about ₹6,240 for FY 2026-27",
       description: `30% of ₹20,000 in taxable gains from 2 swaps, plus a 4% cess. ${END}`,
       label: "Open the full report",
-      links: { actions: [OPEN] },
+      links: { actions: [OPEN, { type: "transaction", label: "Record on Solana", href: "/api/actions/tax/record?fy=2026-27" }] },
     });
     const icon = new URL(card.icon);
     expect(icon.pathname).toBe("/api/actions/tax/card");

@@ -14,10 +14,10 @@ import {
   type SolanaSignAndSendTransactionFeature,
   type SolanaSignMessageFeature,
 } from "@solana/wallet-standard-features";
-import { PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
-import { Buffer } from "buffer";
 import bs58 from "bs58";
-import { MEMO_PROGRAM_ID } from "./anchor";
+import { buildMemoTx } from "./memo-tx";
+
+export { buildMemoTx };
 
 type AnyWallet = ReturnType<ReturnType<typeof getWallets>["get"]>[number];
 type Account = AnyWallet["accounts"][number];
@@ -95,18 +95,14 @@ export async function sendMemo(w: SolWallet, account: Account, memo: string): Pr
   return bs58.encode(out.signature);
 }
 
-/** An unsigned transaction with one Memo instruction, signed and paid by `owner`. */
-export function buildMemoTx(owner: string, memo: string, blockhash: string, lastValidBlockHeight: number): Uint8Array {
-  const payer = new PublicKey(owner);
-  const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight });
-  tx.add(
-    new TransactionInstruction({
-      programId: new PublicKey(MEMO_PROGRAM_ID),
-      keys: [{ pubkey: payer, isSigner: true, isWritable: false }],
-      data: Buffer.from(memo, "utf8"),
-    }),
-  );
-  return new Uint8Array(tx.serialize({ requireAllSignatures: false, verifySignatures: false }));
+/**
+ * Sign and send a transaction someone else built (the blink's "Record on Solana"): the wallet shows it and the user
+ * decides. Returns the signature in base58.
+ */
+export async function signAndSend(w: SolWallet, account: Account, transaction: Uint8Array): Promise<string> {
+  const feature = w.raw.features[SolanaSignAndSendTransaction] as SolanaSignAndSendTransactionFeature[typeof SolanaSignAndSendTransaction];
+  const [out] = await feature.signAndSendTransaction({ account, chain: "solana:mainnet", transaction });
+  return bs58.encode(out.signature);
 }
 
 export async function signMessage(w: SolWallet, account: Account, message: string): Promise<Uint8Array> {
