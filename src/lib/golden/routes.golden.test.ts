@@ -18,6 +18,8 @@ const afterTasks: (() => unknown)[] = [];
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => afterTasks.push(fn) }));
 
 const estimate = await import("@/app/api/estimate/route");
+const share = await import("@/app/api/share/route");
+const { computeReport } = await import("@/lib/tax");
 
 const W = "H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC";
 const MINT = "So11111111111111111111111111111111111111112";
@@ -61,5 +63,53 @@ describe("golden: /api/estimate refuses date ranges no report asks for (F4)", ()
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Bad date range." });
     expect(loadEstimates).not.toHaveBeenCalled();
+  });
+});
+
+describe("golden: /api/share lists a result only when its owner asks (F6)", () => {
+  // Bought BONK for $100 of USDC (no purchase seen, ₹8,000 gain) and sold it for $250 (₹12,000 gain): tax ₹6,240.
+  const leg = (mint: string, amount: number, usdPrice: number) => ({ mint, symbol: mint, amount, usdPrice });
+  const report = computeReport(
+    [
+      { id: "a", txHash: "a", time: "2026-05-01T10:00:00Z", wallet: W, sold: leg("USDC", 100, 1), bought: leg("BONK", 1000, 0.1) },
+      { id: "b", txHash: "b", time: "2026-06-01T10:00:00Z", wallet: W, sold: leg("BONK", 1000, 0.25), bought: leg("USDC", 250, 1) },
+    ],
+    [[0, 80]],
+    "2026-27",
+  );
+  const runAfter = async () => {
+    for (const t of afterTasks.splice(0)) await t();
+  };
+
+  it("GET prepares the signed link and the post text, and lists nothing", async () => {
+    buildReport.mockResolvedValue({ report, estimated: false, failedMints: 0 });
+    const res = await share.GET(get(`/api/share?wallet=${W}&fy=2026-27`));
+    await runAfter();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(["text", "url"]);
+    expect(body.text).toBe("My Solana trades for FY 2026-27: about ₹6,240 in tax under India's 30% rule, from 2 swaps. Check yours:");
+    expect(new URL(body.url).searchParams.get("tax")).toBe("6240");
+    expect(recordShare).not.toHaveBeenCalled();
+  });
+
+  it("POST { wallet, fy } does the same and lists it once, with the server's own figure", async () => {
+    buildReport.mockResolvedValue({ report, estimated: false, failedMints: 0 });
+    const res = await share.POST(
+      new NextRequest("http://localhost/api/share", { method: "POST", headers: { "x-forwarded-for": "192.0.2.200", "content-type": "application/json" }, body: JSON.stringify({ wallet: W, fy: "2026-27" }) }),
+    );
+    await runAfter();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(recordShare).toHaveBeenCalledTimes(1);
+    expect(recordShare).toHaveBeenCalledWith({ wallet: W, fy: "2026-27", taxInr: 6240, url: body.url });
+  });
+
+  it("POST with a bad wallet or year is 400 and lists nothing", async () => {
+    for (const body of [{ wallet: "abc", fy: "2026-27" }, { wallet: W, fy: "2021-22" }, {}]) {
+      const res = await share.POST(new NextRequest("http://localhost/api/share", { method: "POST", headers: { "x-forwarded-for": "192.0.2.201" }, body: JSON.stringify(body) }));
+      expect(res.status).toBe(400);
+    }
+    expect(recordShare).not.toHaveBeenCalled();
   });
 });

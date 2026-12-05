@@ -11,6 +11,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Link } from "@astryxdesign/core/Link";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { DateInput } from "@astryxdesign/core/DateInput";
@@ -200,9 +201,13 @@ function ShareRow({ wallet, fy, typedPrices, cardTaxInr, shownTaxInr }: { wallet
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  // Listing on the public usage page is the owner's choice, off by default.
+  const [list, setList] = useState(false);
 
   async function prepare(): Promise<{ url: string; text: string }> {
-    const res = await fetch(`/api/share?${new URLSearchParams({ wallet, fy })}`);
+    const res = list
+      ? await fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet, fy }) })
+      : await fetch(`/api/share?${new URLSearchParams({ wallet, fy })}`);
     const body = await res.json();
     if (!res.ok) throw new Error(body.error ?? "Couldn't prepare the card.");
     return body;
@@ -254,6 +259,7 @@ function ShareRow({ wallet, fy, typedPrices, cardTaxInr, shownTaxInr }: { wallet
               : ""}
         </Text>
       </HStack>
+      <CheckboxInput label="Also list it on the public usage page" description="Shows the wallet and the tax on /stats. Off unless you tick it." value={list} onChange={setList} size="sm" />
       {error && <Banner status="error" title={error} collapsible={false} />}
     </VStack>
   );

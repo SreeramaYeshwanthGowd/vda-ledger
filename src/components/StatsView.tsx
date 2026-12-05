@@ -75,7 +75,7 @@ export default function StatsView({ stats: s }: { stats: Stats }) {
             <Tile label="Different wallets checked" value={String(s.wallets)} note="Across the website, the blink and Telegram" />
             <Tile label="Telegram bot users" value={String(s.telegramUsers)} note="Different chats with @vdaledger_bot" />
             <Tile label="Reports recorded on Solana" value={String(s.proofs.length)} note="Signed by the wallet's owner, listed below" />
-            <Tile label="Results shared" value={String(s.shares.length)} note="Shared on X or as a link" />
+            <Tile label="Results shared" value={String(s.shares.length)} note="Listed here by their owners" />
           </Grid>
 
           <Card padding={5}>
