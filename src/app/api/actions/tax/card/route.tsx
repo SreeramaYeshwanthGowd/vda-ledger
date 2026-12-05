@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { ImageResponse } from "next/og";
-import { count, inr, qty, shortAddr } from "@/lib/format";
+import { count, inr, qty } from "@/lib/format";
 import { cardIsSigned } from "@/lib/actions";
-import { CREDIT_TEXT } from "@/lib/credit";
+import { cardFooterRows } from "@/lib/card-footer";
 
 const num = (v: string | null) => (v && /^\d{1,13}$/.test(v) ? Number(v) : null);
 
@@ -48,13 +48,14 @@ export async function GET(req: NextRequest) {
             <div style={{ fontSize: 28, color: "#b8b0a4" }}>Every swap priced in rupees. India&apos;s 30% rule. Ready for your ITR.</div>
           </div>
         )}
+        {/* The numbers come from Coingecko data, so the card credits it wherever it travels (rows: src/lib/card-footer.ts). */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 22, color: "#8a8278" }}>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <div>{wallet ? `Solana wallet ${shortAddr(wallet)} · vda-ledger.vercel.app` : "vda-ledger.vercel.app"}</div>
-            <div>Not tax advice</div>
-          </div>
-          {/* The numbers come from Coingecko data, so the card credits it wherever it travels. */}
-          {result && <div>{CREDIT_TEXT}</div>}
+          {cardFooterRows({ wallet, wide, result: Boolean(result) }).map((row) => (
+            <div key={row.left} style={{ display: "flex", justifyContent: "space-between", gap: 24 }}>
+              <div>{row.left}</div>
+              {row.right && <div>{row.right}</div>}
+            </div>
+          ))}
         </div>
       </div>
     ),
