@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      # The production build answers a report with no API key, from the synthetic fixture wallet (src/lib/fixtures.ts).
+      - name: Fixture-mode report from the production build
+        env:
+          VDA_FIXTURES: "1"
+        run: |
+          npx next start -p 3000 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
+          curl -sf "http://localhost:3000/api/report?wallets=8PRDLHrvtzRvnschf85BoiG9etWqw2Wact5DjBHTXavV&fy=2026-27&history=1" -o report.json
+          node -e 'const r = require("./report.json"); if (r.swaps.length !== 5) { console.error("expected 5 swaps, got", r.swaps.length); process.exit(1) } console.log("fixture report OK:", r.swaps.length, "swaps")'
