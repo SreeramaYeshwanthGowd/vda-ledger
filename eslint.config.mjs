@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Judging records (one-off capture scripts kept as run), not app code.
+    "docs/judging/**",
   ]),
 ]);
 
