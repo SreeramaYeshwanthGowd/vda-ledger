@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import golden from "./tax.golden.json";
-import { advanceTaxLeft, advanceTaxSchedule, computeReport, nextAdvanceTax, surchargeMayApply, toEfilingCsv, type Estimates, type ManualCost, type RateSeries, type Swap } from "../tax";
+import { advanceTaxLeft, advanceTaxSchedule, computeReport, estimateInputs, nextAdvanceTax, surchargeMayApply, toEfilingCsv, type Estimates, type ManualCost, type RateSeries, type Swap } from "../tax";
 
 // Golden fixtures for the tax engine: inputs and expected outputs worked out by hand from the law and the
 // form (see each case's `why`), not copied from the code. A case marked `todo` names the build item that
@@ -64,6 +64,28 @@ describe("golden: tax engine", () => {
   for (const c of golden.cases as unknown as Case[]) {
     (c.todo ? it.fails : it)(`${c.id}${c.todo ? ` (until ${c.todo})` : ""}`, () => check(c));
   }
+});
+
+describe("golden: which tokens get arrival lots (F15 not taken; README 'Tokens with no visible purchase')", () => {
+  // 100 JUP arrive 1 May (market ₹50), 100 bought by swap 1 Jun (₹100 each), 100 sold 1 Jul for ₹200 each.
+  const swaps: Swap[] = [
+    { id: "b", txHash: "b", time: "2026-06-01T00:00:00Z", wallet: "W", sold: { mint: "USDC", symbol: "USDC", amount: 125, usdPrice: 1 }, bought: { mint: "JUP", symbol: "JUP", amount: 100, usdPrice: 1.25 } },
+    { id: "s", txHash: "s", time: "2026-07-01T00:00:00Z", wallet: "W", sold: { mint: "JUP", symbol: "JUP", amount: 100, usdPrice: 2.5 }, bought: { mint: "USDC", symbol: "USDC", amount: 250, usdPrice: 1 } },
+  ];
+  const rates: RateSeries = [[0, 80]];
+
+  it("a token whose sales are covered by swap purchases needs no estimates: matched to the swap purchase (cost ₹10,000)", () => {
+    expect(estimateInputs(swaps, rates, "2026-27")?.mints ?? []).not.toContain("JUP");
+    const jup = computeReport(swaps, rates, "2026-27").rows.find((r) => r.mint === "JUP")!;
+    expect(jup).toMatchObject({ costInr: 10000, considerationInr: 20000, incomeInr: 10000, costSource: "fifo" });
+  });
+
+  it("when arrival lots are given, they join the queue in time order: the May arrival is sold first (cost ₹5,000)", () => {
+    const jup = computeReport(swaps, rates, "2026-27", [], { lots: [{ mint: "JUP", time: "2026-05-01T00:00:00Z", amount: 100, inrPerToken: 50 }], series: {}, firstActivity: "2026-05-01T00:00:00Z" }).rows.find(
+      (r) => r.mint === "JUP",
+    )!;
+    expect(jup).toMatchObject({ costInr: 5000, incomeInr: 15000, costSource: "estimate", acquiredOn: "2026-05-01" });
+  });
 });
 
 describe("golden: Schedule VDA file for the ITR", () => {

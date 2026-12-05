@@ -72,7 +72,7 @@ Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/
 
 This was the hardest part. A lot of what people sell came into the wallet some other way: bought on an exchange and sent over, or held before the history starts. Counting those at ₹0 cost is legally the safe reading, but it can easily double the bill, so the app estimates them:
 
-- **Transfers in:** each transfer into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price. FIFO matching uses those lots like any other.
+- **Transfers in:** for a token that's sold beyond what the swap history shows being bought, each transfer of it into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price, and joins the token's swap purchases in time order for FIFO. A token whose sales are all covered by its swap purchases is matched to those alone: its transfers in aren't looked up (that would mean a price history for every such token, on every report).
 - **No transfer record** (native SOL, for example): the cost is the *lowest* market price between the wallet's first activity and the sale, the most cautious price in the history the app can see, and the purchase date can't land after the sale.
 
 Both are estimates, not a floor: a token bought for less before it reached the wallet (on an exchange, or before the wallet's first activity) has a bigger real gain, so its real price should be typed in.
