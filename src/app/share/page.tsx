@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cardIsSigned } from "@/lib/actions";
-import { inr } from "@/lib/format";
+import { shareMeta } from "@/lib/share-text";
 import SharedResult from "@/components/SharedResult";
 
 // A shared result: the link people post on X or send around. X and other apps read the
@@ -21,8 +21,7 @@ async function read(searchParams: Search) {
 export async function generateMetadata({ searchParams }: { searchParams: Search }): Promise<Metadata> {
   const r = await read(searchParams);
   if (!r) return {};
-  const title = r.tax > 0 ? `About ${inr(r.tax)} in crypto tax for FY ${r.fy}` : `No crypto tax due for FY ${r.fy}`;
-  const description = `Worked out from ${r.swaps} Solana swaps, each priced at the moment it happened, in rupees at that day's rate. Check your own wallet on VDA Ledger.`;
+  const { title, description } = shareMeta(r.fy, r.tax, r.swaps);
   const image = { url: `/api/actions/tax/card?${r.params}&wide=1`, width: 1200, height: 630 };
   return {
     title: `${title} · VDA Ledger`,

@@ -7,10 +7,7 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Button } from "@astryxdesign/core/Button";
 import { Text } from "@astryxdesign/core/Text";
 
-// Phone browsers and in-app browsers (X, Telegram) have no wallet extension. These links open
-// the page inside the Phantom or Solflare app instead, where the wallet is already there.
-const phantomLink = (url: string) => `https://phantom.app/ul/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(new URL(url).origin)}`;
-const solflareLink = (url: string) => `https://solflare.com/ul/v1/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(new URL(url).origin)}`;
+import { phantomBrowseLink as phantomLink, solflareBrowseLink as solflareLink } from "@/lib/links";
 
 const noop = () => () => {};
 const useHref = () => useSyncExternalStore(noop, () => window.location.href, () => "");

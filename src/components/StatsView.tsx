@@ -9,7 +9,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
 import { Badge } from "@astryxdesign/core/Badge";
-import { inr, niceDate, shortAddr } from "@/lib/format";
+import { channelLabel, inr, niceDate, shortAddr } from "@/lib/format";
 import type { Stats } from "@/lib/stats";
 
 function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -88,9 +88,9 @@ export default function StatsView({ stats: s }: { stats: Stats }) {
               </HStack>
               <Daily days={s.daily} />
               <HStack gap={2} wrap="wrap">
-                <Badge variant="neutral" label={`Website: ${s.byChannel.web} wallets, ${s.runs.web} reports`} />
-                <Badge variant="neutral" label={`Telegram: ${s.byChannel.telegram} wallets, ${s.runs.telegram} reports`} />
-                <Badge variant="neutral" label={`Blink: ${s.byChannel.blink} wallets, ${s.runs.blink} reports`} />
+                <Badge variant="neutral" label={channelLabel("Website", s.byChannel.web, s.runs.web)} />
+                <Badge variant="neutral" label={channelLabel("Telegram", s.byChannel.telegram, s.runs.telegram)} />
+                <Badge variant="neutral" label={channelLabel("Blink", s.byChannel.blink, s.runs.blink)} />
                 <Badge variant="neutral" label={`Sample-wallet runs (not counted): ${s.runs.sample}`} />
               </HStack>
             </VStack>

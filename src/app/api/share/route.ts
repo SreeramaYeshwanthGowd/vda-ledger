@@ -1,7 +1,7 @@
 import { after, type NextRequest } from "next/server";
 import { recordShare } from "@/lib/stats";
 import { signedQuery } from "@/lib/actions";
-import { count, inr } from "@/lib/format";
+import { sharePostText } from "@/lib/share-text";
 import { rateLimited } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyError } from "@/lib/tax";
@@ -22,10 +22,7 @@ async function prepare(req: NextRequest, wallet: string, fy: string, list: boole
     const { report } = await buildReport([wallet], fy);
     const t = report.totals;
     const url = `${req.nextUrl.origin}/share?${await signedQuery({ fy, taxInr: t.totalTaxInr, gainsInr: t.incomeInr, swaps: report.swapsInYear, wallet })}`;
-    const text =
-      t.totalTaxInr > 0
-        ? `My Solana trades for FY ${fy}: about ${inr(t.totalTaxInr)} in tax under India's 30% rule, from ${count(report.swapsInYear, "swap")}. Check yours:`
-        : `My Solana trades for FY ${fy}: no tax due on ${count(report.swapsInYear, "swap")}. Check yours:`;
+    const text = sharePostText(fy, t.totalTaxInr, report.swapsInYear);
     if (list) after(() => recordShare({ wallet, fy, taxInr: Math.round(t.totalTaxInr), url }));
     return Response.json({ url, text });
   } catch (e) {

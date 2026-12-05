@@ -21,7 +21,7 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { advanceTaxLeft, fyOf, nextAdvanceTax, surchargeMayApply, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
-import { count, inr, inr2, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
+import { count, inr, inrShort, niceDate, perToken, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { allHeldUntraced, DUST_INR, ifSoldToday, liquidityNote, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
@@ -222,7 +222,7 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 const TOKENS_SHOWN = 25;
 
 /** A typed price in words: ₹5, ₹1,250.50, ₹0.0008 */
-const price = (v: number) => (v >= 1 ? inr2(v).replace(/\.00$/, "") : `₹${Number(v.toPrecision(4))}`);
+const price = perToken;
 
 /**
  * Share the answer as a link that X, WhatsApp and Telegram show as a card. The server works the

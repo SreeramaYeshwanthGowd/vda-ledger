@@ -5,6 +5,7 @@ import { count, inr, qty, shortAddr } from "@/lib/format";
 import { overLimit } from "@/lib/ratelimit";
 import { buildReport, isAddress } from "@/lib/report-data";
 import { fyError, fyInText, fyOf } from "@/lib/tax";
+import { sharePostText } from "@/lib/share-text";
 import { BOT_USERNAME, botId, esc, tg, webhookSecret, type Message, type Update } from "@/lib/telegram";
 import { readStats, recordReport } from "@/lib/stats";
 import { TIMED_OUT, within } from "@/lib/blink";
@@ -148,15 +149,15 @@ async function handle(msg: Message, origin: string) {
   }
 
   const share = `${origin}/share?${await signedQuery({ ...result, wallet: address })}`;
-  const tweet = `https://x.com/intent/post?${new URLSearchParams({ text: `My Solana trades for FY ${fy}: about ${inr(t.totalTaxInr)} in tax under India's 30% rule. Check yours:`, url: share })}`;
+  const tweet = `https://x.com/intent/post?${new URLSearchParams({ text: sharePostText(fy, t.totalTaxInr, report.swapsInYear), url: share })}`;
   // Every line is built from numbers we produced, so only the <b> tags are markup.
   const lines = [
     t.totalTaxInr > 0 ? `<b>You owe about ${inr(t.totalTaxInr)}</b> for FY ${fy}` : `<b>No tax due</b> on your swaps in FY ${fy}`,
     t.totalTaxInr > 0
       ? `30% of ${inr(t.incomeInr)} in taxable gains from ${count(report.swapsInYear, "swap")}, plus a 4% cess.`
       : report.swapsInYear === 1
-        ? "Your swap made no gain."
-        : `None of your ${qty(report.swapsInYear)} swaps made a gain.`,
+        ? "Your swap made no gain. It still goes in your return, with income of ₹0."
+        : `None of your ${qty(report.swapsInYear)} swaps made a gain. They still go in your return, with income of ₹0.`,
     t.totalTaxInr > 0 && t.ignoredLossInr < 0
       ? t.incomeInr + t.ignoredLossInr < 0
         ? `Overall these swaps lost ${inr(-(t.incomeInr + t.ignoredLossInr))}, and the tax is still due: Indian law taxes each gain on its own.`
@@ -189,11 +190,11 @@ async function statsReply(chatId: number, origin: string, replyTo: object) {
   const lines = s.enabled
     ? [
         "<b>VDA Ledger usage</b>",
-        `${s.wallets} different wallets checked`,
-        `· website ${s.byChannel.web}, Telegram ${s.byChannel.telegram}, blink ${s.byChannel.blink}`,
-        `${s.telegramUsers} people have used this bot`,
-        `${s.proofs.length} reports recorded on Solana, each checkable on Solscan`,
-        `${s.shares.length} results shared`,
+        `${count(s.wallets, "different wallet")} checked`,
+        `· website ${qty(s.byChannel.web)}, Telegram ${qty(s.byChannel.telegram)}, blink ${qty(s.byChannel.blink)}`,
+        s.telegramUsers === 1 ? "1 person has used this bot" : `${qty(s.telegramUsers)} people have used this bot`,
+        `${count(s.proofs.length, "report")} recorded on Solana, each checkable on Solscan`,
+        `${count(s.shares.length, "result")} shared`,
         "",
         "Sample wallets aren't counted.",
       ]
