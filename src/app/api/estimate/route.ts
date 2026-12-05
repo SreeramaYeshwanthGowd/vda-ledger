@@ -6,6 +6,10 @@ import { isAddress, loadEstimates, MAX_WALLETS } from "@/lib/report-data";
 export const maxDuration = 60;
 
 const MAX_MINTS = 40;
+const DAY_MS = 86_400_000;
+/** 3 x 365 days of history (the most the form offers) plus a 366-day financial year. */
+const MAX_SPAN_MS = (3 * 365 + 366) * DAY_MS;
+const CLOCK_SLACK_MS = 5 * 60_000;
 
 /**
  * GET /api/estimate?wallets=a,b&mints=m1,m2&from=ISO&to=ISO&first=ISO
@@ -21,7 +25,17 @@ export async function GET(req: NextRequest) {
   if (!wallets.length || wallets.length > MAX_WALLETS || !wallets.every(isAddress) || !mints.length || !mints.every(isAddress)) {
     return Response.json({ error: "Bad wallet or token address." }, { status: 400 });
   }
-  if ([from, to, first].some((d) => Number.isNaN(d.getTime())) || from >= to) {
+  // Only ranges a report can ask for: at most 3 years of history before a financial year plus the year itself, ending
+  // by now (a few minutes' slack for clocks), with the first activity inside. Anything else would spend one Coingecko
+  // call per 30 days for nothing.
+  if (
+    [from, to, first].some((d) => Number.isNaN(d.getTime())) ||
+    from >= to ||
+    to.getTime() - from.getTime() > MAX_SPAN_MS ||
+    to.getTime() > Date.now() + CLOCK_SLACK_MS ||
+    first < from ||
+    first > to
+  ) {
     return Response.json({ error: "Bad date range." }, { status: 400 });
   }
   if (rateLimited(req, "estimate")) return Response.json({ error: "Too many requests from this network. Try again in an hour." }, { status: 429 });
