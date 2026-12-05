@@ -43,7 +43,8 @@ Every price and exchange rate in the report comes from Coingecko, and so does th
 | `/onchain/networks/solana/wallets/{address}/transfers` | Tokens sent into the wallet, used to estimate what they cost (see below). |
 | `/coins/usd-coin/market_chart/range?vs_currency=inr` | USDC's rupee price, daily, used as the USD→INR rate (a USDC depeg would show up in it). |
 | `/coins/{solana,tether}/market_chart/range?vs_currency=inr` | SOL and USDT in rupees, for estimates. |
-| `/onchain/networks/solana/tokens/{address}/ohlcv/day` | Daily candles for other tokens, for estimates: the close prices a transfer in on its arrival day, the low prices a sale with nothing else to go on. |
+| `/onchain/networks/solana/tokens/{address}/ohlcv/day` | Daily candles for other tokens, for estimates: the low prices a sale with nothing else to go on, the close a transfer in when its hour has no candle. |
+| `/onchain/networks/solana/tokens/{address}/ohlcv/hour` | Hourly candles, to price a transfer in at the hour it arrived (at most 12 calls a report, 1,000 hours each). |
 | `/onchain/networks/solana/tokens/multi/{addresses}` | Token symbols, logos, pool reserves (for the thin-market flag), 30 tokens a call. |
 | `/onchain/simple/networks/solana/token_price/{addresses}` | Today's price of everything the wallet still holds, for "if you sold everything today". |
 
@@ -75,7 +76,7 @@ Following Coingecko's [attribution guide](https://brand.coingecko.com/resources/
 
 This was the hardest part. A lot of what people sell came into the wallet some other way: bought on an exchange and sent over, or held before the history starts. Counting those at ₹0 cost is legally the safe reading, but it can easily double the bill, so the app estimates them:
 
-- **Transfers in:** for a token that's sold beyond what the swap history shows being bought, each transfer of it into the wallet becomes its own purchase lot, dated on arrival and priced at that day's market price, and joins the token's swap purchases in time order for FIFO. A token whose sales are all covered by its swap purchases is matched to those alone: its transfers in aren't looked up (that would mean a price history for every such token, on every report).
+- **Transfers in:** for a token that's sold beyond what the swap history shows being bought, each transfer of it into the wallet becomes its own purchase lot, dated on arrival and priced at the market in the hour it arrived (the close of that hour's Coingecko candle; one `ohlcv/hour` call covers 1,000 hours of a token's arrivals, at most 12 such calls a report, biggest sales first; an arrival past that bound, a listed coin, or an hour in which nothing traded keeps that day's close), and joins the token's swap purchases in time order for FIFO. A token whose sales are all covered by its swap purchases is matched to those alone: its transfers in aren't looked up (that would mean a price history for every such token, on every report).
 - **No transfer record** (native SOL, for example): the cost is the *lowest price* between the wallet's first activity and the sale: the lowest of Coingecko's daily candles' lows (each day's low, from the same candles, so no extra call; for SOL, USDC and USDT, which have no onchain candles here, the lowest of their daily prices). It's the most cautious price in the history the app can see, and the purchase date can't land after the sale.
 
 Both are estimates, not a floor: a token bought for less before it reached the wallet (on an exchange, or before the wallet's first activity) has a bigger real gain, so its real price should be typed in.

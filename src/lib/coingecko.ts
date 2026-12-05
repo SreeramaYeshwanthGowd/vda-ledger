@@ -227,6 +227,29 @@ export function tokenUsdDailyLows(mint: string, from: Date, to: Date): Promise<R
   return dailyCandles(mint, from, to, 3);
 }
 
+/** Hours one ohlcv/hour call covers (its limit is 1,000 candles). */
+export const HOURLY_SPAN_HOURS = 1000;
+
+/**
+ * Hourly USD closes of a Solana token for the 1,000 hours up to `before` (one call): to price a transfer in at the hour
+ * it arrived (R1-13). Empty if the token has no market; throws if the lookup itself failed.
+ */
+export async function tokenUsdHourly(mint: string, before: Date): Promise<RateSeries> {
+  try {
+    const res = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
+      `/onchain/networks/solana/tokens/${mint}/ohlcv/hour?before_timestamp=${hourCeil(before)}&limit=${HOURLY_SPAN_HOURS}&currency=usd`,
+      6 * 3600 * 1000,
+    );
+    return (res.data?.attributes?.ohlcv_list ?? [])
+      .map((c) => [c[0] * 1000, c[4]] as [number, number])
+      .filter(([, p]) => p > 0)
+      .sort((a, b) => a[0] - b[0]);
+  } catch (e) {
+    if (e instanceof CoingeckoError && e.status === 404) return [];
+    throw e;
+  }
+}
+
 /** One field of the daily candles [ts, o, h, l, c, v]: 4 for the close, 3 for the low. */
 async function dailyCandles(mint: string, from: Date, to: Date, field: 3 | 4): Promise<RateSeries> {
   const before = hourCeil(to) + 86_400;

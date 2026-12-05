@@ -1,5 +1,5 @@
 import "server-only";
-import { coinInrSeries, pool, tokenInfo, tokenUsdDaily, tokenUsdDailyLows, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
+import { coinInrSeries, pool, tokenInfo, tokenUsdDaily, tokenUsdDailyLows, tokenUsdHourly, tokenUsdNow, HOURLY_SPAN_HOURS, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
 import type { HoldingsData } from "./holdings";
 import { walletBalances } from "./solana-rpc";
 import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
@@ -128,8 +128,8 @@ export async function loadReportData(
 const LISTED: Record<string, string> = { [WSOL]: "solana", [USDC]: "usd-coin", [USDT]: "tether" };
 
 export interface EstimateData {
-  /** every incoming transfer of the requested tokens, priced in INR on its arrival day */
-  lots: { mint: string; time: string; amount: number; inrPerToken: number; txHash: string }[];
+  /** every incoming transfer of the requested tokens, priced in INR in its arrival hour (`hourly`), else on its arrival day */
+  lots: { mint: string; time: string; amount: number; inrPerToken: number; txHash: string; hourly?: boolean }[];
   /** daily INR prices per token, for the safe fallback in tax.ts */
   series: Record<string, RateSeries>;
   /** daily INR lows (candle lows) for onchain tokens: the fallback's cost when present (R1-13) */
@@ -201,8 +201,50 @@ export async function loadEstimates(
     if (a.from_address && own.has(a.from_address)) continue;
     lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
   }
+  await priceAtArrivalHour(lots, mints, usdInr);
 
   return { lots, series, lows, firstActivity: new Date(firstMs).toISOString(), failedMints };
+}
+
+/** Most ohlcv/hour calls one report makes for arrival hours; arrivals past them keep the day's close (R1-13). */
+export const HOURLY_CALLS_MAX = 12;
+const HOUR_MS = 3_600_000;
+
+/**
+ * Reprices transfers in from the hourly candle of the hour each arrived in, instead of the day's close (R1-13). One call
+ * covers 1,000 hours of a token's arrivals, latest first; tokens in `mints` order (biggest sale first); at most
+ * HOURLY_CALLS_MAX calls per report. An arrival whose hour has no candle (nothing traded), a listed coin, a failed call
+ * or one past the bound keeps the day's close.
+ */
+async function priceAtArrivalHour(lots: EstimateData["lots"], mints: string[], usdInr: RateSeries): Promise<void> {
+  const windows: { mint: string; before: number; lots: EstimateData["lots"] }[] = [];
+  for (const mint of mints) {
+    if (LISTED[mint]) continue;
+    const mine = lots.filter((l) => l.mint === mint).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+    for (const lot of mine) {
+      const ms = Date.parse(lot.time);
+      const w = windows.find((x) => x.mint === mint && ms >= x.before - (HOURLY_SPAN_HOURS - 1) * HOUR_MS);
+      if (w) w.lots.push(lot);
+      else if (windows.length < HOURLY_CALLS_MAX) windows.push({ mint, before: Math.ceil(ms / HOUR_MS) * HOUR_MS, lots: [lot] });
+    }
+  }
+  await pool(windows, 6, async (w) => {
+    let hourly: RateSeries;
+    try {
+      hourly = await tokenUsdHourly(w.mint, new Date(w.before));
+    } catch (e) {
+      console.warn(`hourly prices failed for ${w.mint}:`, e instanceof Error ? e.message : e);
+      return;
+    }
+    const byHour = new Map(hourly.map(([t, p]) => [Math.floor(t / HOUR_MS), p]));
+    for (const lot of w.lots) {
+      const ms = Date.parse(lot.time);
+      const usd = byHour.get(Math.floor(ms / HOUR_MS));
+      if (!usd) continue;
+      lot.inrPerToken = usd * rateAt(usdInr, ms);
+      lot.hourly = true;
+    }
+  });
 }
 
 /** The raw daily series an estimate needs for a token: INR for listed coins, USD candles for the rest. */

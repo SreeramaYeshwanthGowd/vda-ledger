@@ -282,13 +282,15 @@ export function apportion(total: number, weights: number[]): number[] {
   return out;
 }
 
-/** A token that arrived by transfer, priced at the market on its arrival day. Becomes a FIFO lot. */
+/** A token that arrived by transfer, priced at the market in its arrival hour or, failing that, its arrival day. Becomes a FIFO lot. */
 export interface ExternalLot {
   mint: string;
   /** ISO timestamp of the transfer */
   time: string;
   amount: number;
   inrPerToken: number;
+  /** priced from the hourly candle of the hour it arrived (R1-13), not the day's close */
+  hourly?: boolean;
 }
 
 // For tokens with no purchase in the swap history.
@@ -373,7 +375,7 @@ export function computeReport(
       const e = external[nextExternal++];
       const day = istDate(e.time);
       const q = lots.get(e.mint) ?? [];
-      q.push({ amount: e.amount, inrPerToken: e.inrPerToken, acquiredOn: day, source: "estimate", note: `market price on ${day}, when it arrived in the wallet` });
+      q.push({ amount: e.amount, inrPerToken: e.inrPerToken, acquiredOn: day, source: "estimate", note: e.hourly ? `market price on ${day} in the hour it arrived in the wallet` : `market price on ${day}, when it arrived in the wallet` });
       lots.set(e.mint, q);
     }
     const usd = swapUsdValue(s);
