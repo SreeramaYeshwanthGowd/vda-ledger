@@ -23,7 +23,7 @@ import { buildTree, type TreeNode } from "@/lib/tree";
 import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
 import { count, inr, inr2, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
-import { allHeldUntraced, DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
+import { allHeldUntraced, DUST_INR, ifSoldToday, liquidityNote, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
 import { SAMPLE_WALLETS } from "@/lib/samples";
 import type { CostEntry } from "./ReportApp";
@@ -33,6 +33,8 @@ interface Props {
   report: TaxReport;
   wallets: string[];
   warnings: string[];
+  /** token logos by mint, from Coingecko */
+  images: Record<string, string>;
   coveredTo: string;
   costs: Record<string, CostEntry>;
   onCost: (mint: string, value: number) => void;
@@ -128,7 +130,7 @@ function FoldBanner({ status, title, children }: { status: "info" | "warning"; t
 }
 
 /** "If you sold everything you hold today": live prices against the purchases not yet sold. */
-function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number }) {
+function SoldToday({ result, data, taxSoFar, usdInr }: { result: IfSoldToday; data: HoldingsData; taxSoFar: number; usdInr: number }) {
   const at = new Date(data.pricedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   // Tokens that arrived without a swap we can see count at ₹0 cost, so the extra tax is a ceiling, not an estimate.
   const untraced = result.incomeFromUnknownCostInr > 0;
@@ -177,6 +179,10 @@ function SoldToday({ result, data, taxSoFar }: { result: IfSoldToday; data: Hold
                 <Text color="secondary" hasTabularNumbers>
                   worth {inr(l.valueInr)} · {l.incomeInr > 0 ? `gain ${inr(l.incomeInr)} · ${inr(l.extraTaxInr)} more tax` : "no gain"}
                 </Text>
+                {/* From Coingecko's pool reserves: a holding this big next to its market wouldn't fetch today's price. */}
+                {l.mint && liquidityNote(l.valueInr, data.reserveUsd?.[l.mint], usdInr) && (
+                  <Badge variant="warning" label={liquidityNote(l.valueInr, data.reserveUsd?.[l.mint], usdInr)!} />
+                )}
               </HStack>
             ))}
           </VStack>
@@ -296,6 +302,7 @@ export default function Results({
   report,
   wallets,
   warnings,
+  images,
   coveredTo,
   costs,
   onCost,
@@ -527,7 +534,7 @@ export default function Results({
           </Banner>
         )}
 
-        {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} />}
+        {soldToday && holdings && !estimating && soldToday.valueInr >= DUST_INR && <SoldToday result={soldToday} data={holdings} taxSoFar={t.totalTaxInr} usdInr={usdInrNow} />}
 
         {report.unknownCost.length > 0 && !estimating && (
           <FoldBanner
@@ -706,7 +713,7 @@ export default function Results({
           >
             {fullTree.length ? (
               <Card padding={0}>
-                <TreeTable data={tree} />
+                <TreeTable data={tree} images={images} />
               </Card>
             ) : (
               <Card variant="muted" padding={6}>
@@ -873,6 +880,23 @@ const swapLink = (n: TreeNode) => (
   </Link>
 );
 
+/**
+ * The token's logo from Coingecko (credited under the table), or its first letter in a grey circle when there's none or
+ * it doesn't load, so every row lines up. Decorative: the symbol is right beside it.
+ */
+function TokenLogo({ src, symbol }: { src?: string; symbol: string }) {
+  const [failed, setFailed] = useState(false);
+  const box = { width: 20, height: 20, borderRadius: 10, flexShrink: 0 } as const;
+  if (!src || failed)
+    return (
+      <span aria-hidden style={{ ...box, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600, background: "rgba(127,127,127,0.18)" }}>
+        {symbol.slice(0, 1).toUpperCase()}
+      </span>
+    );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" width={20} height={20} loading="lazy" onError={() => setFailed(true)} style={box} />;
+}
+
 /** What the breakdown's expand buttons are called: "Expand SOL", "Expand SOL sale on 1 Jun 2026". */
 const rowLabel = (n: TreeNode) => (n.level === "token" ? n.symbol : n.level === "sale" ? `${n.symbol} sale on ${niceDate(n.transferredOn!)}` : n.label);
 
@@ -880,7 +904,7 @@ const rowLabel = (n: TreeNode) => (n.level === "token" ? n.symbol : n.level === 
  * The breakdown's columns. A phone gets three: what was sold (with the Solscan link under the date),
  * what it sold for and the taxable part, in short amounts; seven columns cut every label to a few letters.
  */
-function columnsFor(narrow: boolean) {
+function columnsFor(narrow: boolean, images: Record<string, string>) {
   const money = narrow ? inrShort : inr;
   const lines = narrow ? 2 : 1;
   const label = {
@@ -890,9 +914,12 @@ function columnsFor(narrow: boolean) {
     renderCell: (n: TreeNode) =>
       n.level === "token" ? (
         <VStack gap={0.5}>
-          <Text weight="semibold" maxLines={1}>
-            {n.label}
-          </Text>
+          <HStack gap={2} vAlign="center">
+            <TokenLogo src={images[n.mint]} symbol={n.symbol} />
+            <Text weight="semibold" maxLines={1}>
+              {n.label}
+            </Text>
+          </HStack>
           <HStack gap={1} vAlign="center" wrap="wrap">
             <Text type="supporting" color="secondary">
               {n.sales} {n.sales === 1 ? "sale" : "sales"}
@@ -983,9 +1010,9 @@ function columnsFor(narrow: boolean) {
   return narrow ? [label, soldFor, taxable] : [label, amount, soldFor, cost, taxable, loss, onSolana];
 }
 
-function TreeTable({ data }: { data: TreeNode[] }) {
+function TreeTable({ data, images }: { data: TreeNode[]; images: Record<string, string> }) {
   const narrow = useMediaQuery("(max-width: 639px)");
-  const columns = useMemo(() => columnsFor(narrow), [narrow]);
+  const columns = useMemo(() => columnsFor(narrow, images), [narrow, images]);
   const { visibleData, treeConfig } = useTableTreeState<TreeNode>({ data, idKey: "id" });
   const tree = useTableTreeData({ ...treeConfig, hasExpandAllControl: true, getRowLabel: rowLabel });
   return <Table data={visibleData} columns={columns} idKey="id" hasHover density="compact" plugins={{ tree }} />;

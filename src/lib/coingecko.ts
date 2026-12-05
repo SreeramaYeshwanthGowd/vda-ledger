@@ -213,24 +213,43 @@ export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise
   }
 }
 
-/** Token symbols for Solana mints, 30 per request, several requests at a time (a busy wallet has hundreds of tokens). */
-export async function tokenSymbols(mints: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+/** What one /tokens/multi call says about a token: its symbol, its logo, and the USD held in all its pools. */
+export interface TokenInfo {
+  symbol: string;
+  imageUrl?: string;
+  /** total_reserve_in_usd: what the token's pools hold, both sides; how much selling it can absorb */
+  reserveUsd?: number;
+}
+
+/** Symbol, logo and pool reserves for Solana mints, 30 per request, several requests at a time (a busy wallet has hundreds of tokens). */
+export async function tokenInfo(mints: string[]): Promise<Map<string, TokenInfo>> {
+  const out = new Map<string, TokenInfo>();
   const unique = [...new Set(mints)];
   const batches: string[][] = [];
   for (let i = 0; i < unique.length; i += 30) batches.push(unique.slice(i, i + 30));
   await pool(batches, PARALLEL_WINDOWS, async (batch) => {
     try {
-      const res = await cg<Page<{ attributes: { address: string; symbol: string } }>>(
+      const res = await cg<Page<{ attributes: { address: string; symbol: string; image_url?: string | null; total_reserve_in_usd?: string | null } }>>(
         `/onchain/networks/solana/tokens/multi/${batch.join(",")}`,
-        7 * DAY_MS,
+        6 * 3600 * 1000,
       );
-      for (const t of res.data) out.set(t.attributes.address, t.attributes.symbol);
+      for (const { attributes: a } of res.data) {
+        const info: TokenInfo = { symbol: a.symbol };
+        if (a.image_url && /^https:\/\//.test(a.image_url)) info.imageUrl = a.image_url; // "missing.png" means no logo
+        const reserve = Number(a.total_reserve_in_usd);
+        if (a.total_reserve_in_usd != null && Number.isFinite(reserve) && reserve >= 0) info.reserveUsd = reserve;
+        out.set(a.address, info);
+      }
     } catch {
-      // Symbols are cosmetic; fall back to shortened addresses.
+      // Cosmetic and advisory; fall back to shortened addresses and no logo.
     }
   });
   return out;
+}
+
+/** Token symbols for Solana mints (see tokenInfo). */
+export async function tokenSymbols(mints: string[]): Promise<Map<string, string>> {
+  return new Map([...(await tokenInfo(mints))].map(([m, i]) => [m, i.symbol]));
 }
 
 /**

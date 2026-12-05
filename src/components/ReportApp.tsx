@@ -35,6 +35,7 @@ interface ApiData {
   swaps: Swap[];
   rates: RateSeries;
   warnings: string[];
+  images?: Record<string, string>;
   generatedAt: string;
 }
 
@@ -481,6 +482,7 @@ export default function ReportApp() {
             report={report}
             wallets={data.wallets}
             warnings={data.warnings}
+            images={data.images ?? {}}
             coveredTo={data.to}
             costs={costs}
             onCost={(mint, v) => setCosts((c) => ({ ...c, [mint]: { ...c[mint], inr: v, kind: "user" } }))}

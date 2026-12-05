@@ -1,3 +1,4 @@
+import { inr } from "./format";
 import { apportion, CESS_RATE, TAX_RATE, type OpenLot } from "./tax";
 
 // "If you sold everything you hold today": each token the wallets hold now, valued at today's
@@ -21,6 +22,8 @@ export interface HoldingsData {
   unpricedCount: number;
   /** symbols for priced tokens */
   symbols: Record<string, string>;
+  /** USD held in each priced token's pools (Coingecko total_reserve_in_usd), where known */
+  reserveUsd: Record<string, number>;
 }
 
 export interface HoldingValue {
@@ -41,6 +44,8 @@ export interface HoldingValue {
 export interface SoldTodayLine {
   /** the token's symbol; null for the line that gathers every holding not listed on its own */
   symbol: string | null;
+  /** the token's address; null on the "other" line */
+  mint: string | null;
   /** how many holdings the line stands for (1 for a token) */
   count: number;
   /** true when every holding on an "other" line is worth under DUST_INR */
@@ -70,6 +75,23 @@ export const DUST_INR = 100;
 export const LINES_SHOWN = 5;
 
 export { apportion };
+
+/**
+ * A holding worth this share of its token's pool reserves or more would move the price when sold: on a constant-product
+ * pool, selling a share s of the total reserves fetches 2s/(1+2s) less than the spot price, about 9% at 5%.
+ */
+export const THIN_MARKET_SHARE = 0.05;
+
+/**
+ * A note for a holding the market can't absorb at today's price: worth 5% or more of everything its pools hold.
+ * Null when it can, or when there's no reserve figure to go on.
+ */
+export function liquidityNote(valueInr: number, reserveUsd: number | undefined, usdInr: number): string | null {
+  if (reserveUsd === undefined || !(usdInr > 0)) return null;
+  const reserveInr = reserveUsd * usdInr;
+  if (valueInr < THIN_MARKET_SHARE * reserveInr) return null;
+  return `may not sell at this price: about ${inr(reserveInr)} of liquidity`;
+}
 
 /** True when everything held (that has a price) came in without a purchase we can see, and is counted at ₹0 cost. */
 export function allHeldUntraced(r: IfSoldToday): boolean {
@@ -128,10 +150,11 @@ export function ifSoldToday(
   // lines always add up to the totals. The tax is split in whole rupees that sum to the total exactly.
   const listed = holdings.filter((h) => h.valueInr >= DUST_INR).slice(0, LINES_SHOWN);
   const rest = holdings.filter((h) => !listed.includes(h));
-  const lines: SoldTodayLine[] = listed.map((h) => ({ symbol: h.symbol, count: 1, allSmall: false, valueInr: h.valueInr, incomeInr: h.incomeInr, extraTaxInr: 0 }));
+  const lines: SoldTodayLine[] = listed.map((h) => ({ symbol: h.symbol, mint: h.mint, count: 1, allSmall: false, valueInr: h.valueInr, incomeInr: h.incomeInr, extraTaxInr: 0 }));
   if (rest.length)
     lines.push({
       symbol: null,
+      mint: null,
       count: rest.length,
       allSmall: rest.every((h) => h.valueInr < DUST_INR),
       valueInr: rest.reduce((s, h) => s + h.valueInr, 0),

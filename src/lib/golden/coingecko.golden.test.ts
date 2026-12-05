@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.stubEnv("COINGECKO_API_KEY", "test-key");
 const cgmod = await import("../coingecko");
-const { BoundedCache, CALL_DEADLINE_MS, CoingeckoError, tokenUsdNow, tokenSymbols } = cgmod;
+const { BoundedCache, CALL_DEADLINE_MS, CoingeckoError, tokenInfo, tokenUsdNow, tokenSymbols } = cgmod;
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const prices = (p: Record<string, string>) => ok({ data: { attributes: { token_prices: p } } });
@@ -52,6 +52,23 @@ describe("golden: Coingecko client (F7)", () => {
     expect([...(await a)]).toEqual([["DEDUPE1", "DD"]]);
     expect([...(await b)]).toEqual([["DEDUPE1", "DD"]]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("token info keeps the symbol, logo and pool reserves from one /tokens/multi call (F8)", async () => {
+    // Field names as a live response has them (checked 5 Dec 2026): image_url, total_reserve_in_usd as a string.
+    fetchMock.mockResolvedValue(
+      ok({
+        data: [
+          { attributes: { address: "INFO001", symbol: "ELON", image_url: "https://coin-images.coingecko.com/coins/images/1/large/e.jpg", total_reserve_in_usd: "13179.42411426153" } },
+          { attributes: { address: "INFO002", symbol: "NOPIC", image_url: "missing.png", total_reserve_in_usd: null } },
+        ],
+      }),
+    );
+    const info = await tokenInfo(["INFO001", "INFO002"]);
+    expect(info.get("INFO001")).toEqual({ symbol: "ELON", imageUrl: "https://coin-images.coingecko.com/coins/images/1/large/e.jpg", reserveUsd: 13179.42411426153 });
+    expect(info.get("INFO002")).toEqual({ symbol: "NOPIC" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/onchain/networks/solana/tokens/multi/INFO001,INFO002");
   });
 
   it("current prices: a batch that fails doesn't lose the other batch's prices", async () => {

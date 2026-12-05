@@ -1,5 +1,5 @@
 import "server-only";
-import { coinInrSeries, pool, tokenSymbols, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
+import { coinInrSeries, pool, tokenInfo, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
 import type { HoldingsData } from "./holdings";
 import { walletBalances } from "./solana-rpc";
 import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
@@ -22,6 +22,8 @@ export interface ReportData {
   swaps: Swap[];
   rates: RateSeries;
   warnings: string[];
+  /** token logos (Coingecko image_url) by mint, where Coingecko has one */
+  images: Record<string, string>;
   generatedAt: string;
 }
 
@@ -35,13 +37,16 @@ export async function loadHoldings(wallets: string[]): Promise<HoldingsData> {
   const mints = [...total.keys()];
   // SOL first, so it's always priced.
   const toPrice = [WSOL, ...mints.filter((m) => m !== WSOL)].filter((m) => total.has(m)).slice(0, MAX_PRICED);
-  const [usdPrices, symbols] = await Promise.all([tokenUsdNow(toPrice), tokenSymbols(toPrice)]);
+  // One /tokens/multi call per 30 gives the symbols and, at no extra cost, how much each token's pools hold.
+  const [usdPrices, info] = await Promise.all([tokenUsdNow(toPrice), tokenInfo(toPrice)]);
+  const priced = [...info].filter(([m]) => m in usdPrices);
   return {
     balances: mints.map((mint) => ({ mint, amount: total.get(mint)! })),
     usdPrices,
     pricedAt: new Date().toISOString(),
     unpricedCount: mints.filter((m) => !(m in usdPrices)).length,
-    symbols: Object.fromEntries([...symbols].filter(([m]) => m in usdPrices)),
+    symbols: Object.fromEntries(priced.map(([m, i]) => [m, i.symbol])),
+    reserveUsd: Object.fromEntries(priced.filter(([, i]) => i.reserveUsd !== undefined).map(([m, i]) => [m, i.reserveUsd!])),
   };
 }
 
@@ -71,11 +76,14 @@ export async function loadReportData(
   // and the symbol lookup and the chain reads can run side by side.
   const firstPass = wallets.map((w, i) => toSwaps(w, raw[i], NO_SYMBOLS));
   onFirstPass?.(firstPass.flatMap((p) => p.swaps), { from, to });
-  const [symbols, rates, checks] = await Promise.all([
-    tokenSymbols(mints),
+  const [info, rates, checks] = await Promise.all([
+    tokenInfo(mints),
     usdInrRates(from, to),
     Promise.all(wallets.map((w, i) => chainDeltas(w, suspectTxs(firstPass[i].swaps)))),
   ]);
+  const symbols = new Map([...info].map(([m, i]) => [m, i.symbol]));
+  // Logos for the breakdown table, from the same call.
+  const images = Object.fromEntries([...info].filter(([, i]) => i.imageUrl).map(([m, i]) => [m, i.imageUrl!]));
 
   const swaps: Swap[] = [];
   const stats = { anomalous: 0, repriced: 0, duplicates: 0, unmatched: 0, onchain: 0 };
@@ -105,7 +113,7 @@ export async function loadReportData(
   }
   // A year still running isn't a warning: the answer's heading already says "up to <date>".
 
-  return { fy, wallets, from: from.toISOString(), to: to.toISOString(), swaps, rates, warnings, generatedAt: now.toISOString() };
+  return { fy, wallets, from: from.toISOString(), to: to.toISOString(), swaps, rates, warnings, images, generatedAt: now.toISOString() };
 }
 
 const LISTED: Record<string, string> = { [WSOL]: "solana", [USDC]: "usd-coin", [USDT]: "tether" };

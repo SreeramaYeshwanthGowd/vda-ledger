@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allHeldUntraced, ifSoldToday } from "../holdings";
+import { allHeldUntraced, ifSoldToday, liquidityNote } from "../holdings";
 import type { OpenLot } from "../tax";
 
 // Golden fixtures for "if you sold everything today". 1 USD = ₹80. Expected values by hand.
@@ -20,6 +20,18 @@ describe("golden: if sold today", () => {
     const r = ifSoldToday([lot("JUP", 10, 100)], [{ mint: "JUP", amount: 15 }], { JUP: 2 }, 80, {}, (m) => (m === "JUP" ? 120 : null));
     expect(r.holdings[0]).toMatchObject({ costInr: 1600, incomeInr: 800, unknownCostAmount: 0, estimatedAmount: 5 });
     expect(r).toMatchObject({ incomeInr: 800, incomeFromUnknownCostInr: 0, extraTaxInr: 250 });
+  });
+
+  it("flags a holding the market can't absorb at today's price (F8)", () => {
+    // Worth ₹2,21,107; the token's pools hold $500 in all, ₹45,000 at ₹90/USD: selling it would move the price a lot.
+    expect(liquidityNote(221107, 500, 90)).toBe("may not sell at this price: about ₹45,000 of liquidity");
+    // $10,00,000 of reserves (₹9 crore): no note. From 5% of the reserves the note shows: on a constant-product pool,
+    // selling a share s of its total reserves fetches 2s/(1+2s) less than today's price, about 9% at s = 5%.
+    expect(liquidityNote(221107, 1_000_000, 90)).toBeNull();
+    expect(liquidityNote(4500, 1000, 90)).toBe("may not sell at this price: about ₹90,000 of liquidity");
+    expect(liquidityNote(4499, 1000, 90)).toBeNull();
+    // No reserve figure: say nothing rather than guess.
+    expect(liquidityNote(221107, undefined, 90)).toBeNull();
   });
 
   it("says 'what you hold came in without a swap' only when all of it did (GB-6)", () => {
@@ -44,12 +56,12 @@ describe("golden: if sold today", () => {
       Object.fromEntries(Object.keys(values).map((m) => [m, m])),
     );
     expect(r.lines).toEqual([
-      { symbol: "A", count: 1, allSmall: false, valueInr: 50000, incomeInr: 50000, extraTaxInr: 15600 },
-      { symbol: "B", count: 1, allSmall: false, valueInr: 20000, incomeInr: 20000, extraTaxInr: 6240 },
-      { symbol: "C", count: 1, allSmall: false, valueInr: 5000, incomeInr: 5000, extraTaxInr: 1560 },
-      { symbol: "D", count: 1, allSmall: false, valueInr: 1000, incomeInr: 1000, extraTaxInr: 312 },
-      { symbol: "E", count: 1, allSmall: false, valueInr: 500, incomeInr: 500, extraTaxInr: 156 },
-      { symbol: null, count: 3, allSmall: false, valueInr: 290, incomeInr: 290, extraTaxInr: 90 },
+      { symbol: "A", mint: "A", count: 1, allSmall: false, valueInr: 50000, incomeInr: 50000, extraTaxInr: 15600 },
+      { symbol: "B", mint: "B", count: 1, allSmall: false, valueInr: 20000, incomeInr: 20000, extraTaxInr: 6240 },
+      { symbol: "C", mint: "C", count: 1, allSmall: false, valueInr: 5000, incomeInr: 5000, extraTaxInr: 1560 },
+      { symbol: "D", mint: "D", count: 1, allSmall: false, valueInr: 1000, incomeInr: 1000, extraTaxInr: 312 },
+      { symbol: "E", mint: "E", count: 1, allSmall: false, valueInr: 500, incomeInr: 500, extraTaxInr: 156 },
+      { symbol: null, mint: null, count: 3, allSmall: false, valueInr: 290, incomeInr: 290, extraTaxInr: 90 },
     ]);
     expect(r).toMatchObject({ valueInr: 76790, incomeInr: 76790, extraTaxInr: 23958 });
   });
