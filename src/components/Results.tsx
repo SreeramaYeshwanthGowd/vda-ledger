@@ -17,7 +17,7 @@ import { DateInput } from "@astryxdesign/core/DateInput";
 import type { ISODateString } from "@astryxdesign/core/Calendar";
 import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from "@astryxdesign/core/Table";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { advanceTaxSchedule, fyOf, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
+import { fyOf, nextAdvanceTax, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
 import { inr, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
@@ -292,8 +292,8 @@ export default function Results({
   const t = report.totals;
   const isCurrentYear = fyOf(new Date()) === report.fy;
   const today = new Date().toISOString().slice(0, 10);
-  // Advance tax applies once the year's total tax reaches ₹10,000.
-  const nextInstalment = isCurrentYear && t.totalTaxInr >= 10_000 ? advanceTaxSchedule(report.fy, t.totalTaxInr).find((i) => i.due >= today) : undefined;
+  // Advance tax applies once the year's total tax reaches ₹10,000; the next date by the calendar in India.
+  const nextInstalment = nextAdvanceTax(report.fy, t.totalTaxInr);
   // Whole rupees that add up exactly to the headline.
   const parts = taxParts(t);
   // Every sale's gain and loss together. Negative for a trader who lost money overall and still owes tax.

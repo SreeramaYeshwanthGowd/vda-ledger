@@ -236,6 +236,33 @@ interface Lot {
   acquiredOn: string;
   source: "fifo" | "estimate";
   note?: string;
+  /** exact ₹ of this lot's cost used so far, and the whole rupees already put on lines for it */
+  usedExact?: number;
+  usedWhole?: number;
+}
+
+/** Whole rupees of a lot's cost for `take` more tokens, rounded cumulatively so a lot spent in full puts exactly its cost on the lines. */
+function takeCost(lot: Lot, take: number): number {
+  lot.usedExact = (lot.usedExact ?? 0) + take * lot.inrPerToken;
+  const whole = Math.round(lot.usedExact) - (lot.usedWhole ?? 0);
+  lot.usedWhole = (lot.usedWhole ?? 0) + whole;
+  return whole;
+}
+
+/** Splits a whole-rupee total in proportion to the weights, in whole rupees that sum to it exactly (largest remainder, earlier first on a tie). */
+export function apportion(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (!(sum > 0) || !(total > 0)) return weights.map(() => 0);
+  const raw = weights.map((w) => (total * w) / sum);
+  const out = raw.map((r) => Math.floor(r));
+  let left = total - out.reduce((s, x) => s + x, 0);
+  const fraction = (i: number) => raw[i] - Math.floor(raw[i]);
+  for (const i of raw.map((_, i) => i).sort((a, b) => fraction(b) - fraction(a))) {
+    if (left <= 0) break;
+    out[i]++;
+    left--;
+  }
+  return out;
 }
 
 /** A token that arrived by transfer, priced at the market on its arrival day. Becomes a FIFO lot. */
@@ -335,7 +362,7 @@ export function computeReport(
     while (remaining > EPS && queue.length) {
       const lot = queue[0];
       const take = Math.min(lot.amount, remaining);
-      pieces.push({ amount: take, cost: take * lot.inrPerToken, acquiredOn: lot.acquiredOn, source: lot.source, note: lot.note });
+      pieces.push({ amount: take, cost: takeCost(lot, take), acquiredOn: lot.acquiredOn, source: lot.source, note: lot.note });
       lot.amount -= take;
       remaining -= take;
       if (lot.amount <= EPS * Math.max(1, take)) queue.shift();
@@ -347,7 +374,7 @@ export function computeReport(
       if (m) {
         pieces.push({
           amount: remaining,
-          cost: remaining * m.inrPerToken,
+          cost: Math.round(remaining * m.inrPerToken),
           // A typed purchase date after this sale can't be what was sold here: leave it blank instead.
           acquiredOn: m.acquiredOn && m.acquiredOn <= when ? m.acquiredOn : null,
           source: m.kind === "estimate" ? "estimate" : "manual",
@@ -357,7 +384,7 @@ export function computeReport(
         const day = istDate(new Date(low[0]).toISOString());
         pieces.push({
           amount: remaining,
-          cost: remaining * low[1],
+          cost: Math.round(remaining * low[1]),
           acquiredOn: day,
           source: "estimate",
           note: `lowest market price between the wallet's first activity and this sale (${day}), the most cautious price in the history we can see`,
@@ -366,24 +393,25 @@ export function computeReport(
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });
       }
     }
+    lots.set(s.sold.mint, queue);
+    // Whole rupees per line, as the ITR form takes them, so the screen and the file always agree. The sale's
+    // rounded value is split across its lines so they add up to it exactly, however the sale is split.
+    const considerations = apportion(Math.round(valueInr), pieces.map((p) => p.amount));
     // Remember every token whose cost didn't come from a swap, so the user can check or overwrite it.
     if (inYear) {
-      for (const p of pieces) {
-        if (p.source === "fifo") continue;
+      pieces.forEach((p, i) => {
+        if (p.source === "fifo") return;
         const u = unknown.get(s.sold.mint) ?? { mint: s.sold.mint, symbol: s.sold.symbol, amount: 0, considerationInr: 0, source: p.source };
         u.amount += p.amount;
-        u.considerationInr += Math.round(valueInr * (p.amount / s.sold.amount)); // rounded like the rows, so the totals agree
+        u.considerationInr += considerations[i]; // the same rupees as the rows, so the totals agree
         if (p.source === "unknown" || (p.source === "manual" && u.source === "estimate")) u.source = p.source;
         unknown.set(s.sold.mint, u);
-      }
+      });
     }
-    lots.set(s.sold.mint, queue);
 
     if (inYear) {
-      for (const p of pieces) {
-        // Whole rupees per line, as the ITR form takes them, so the screen and the file always agree.
-        const consideration = Math.round(valueInr * (p.amount / s.sold.amount));
-        p.cost = Math.round(p.cost);
+      for (const [i, p] of pieces.entries()) {
+        const consideration = considerations[i];
         const gain = consideration - p.cost;
         rows.push({
           swapId: s.id,
@@ -492,6 +520,19 @@ export function estimateInputs(swaps: Swap[], rates: RateSeries, fy: string): { 
 export function withoutSwapTransfers<T extends ExternalLot & { txHash: string }>(lots: T[], swaps: Swap[]): T[] {
   const swapTxs = new Set(swaps.map((s) => s.txHash));
   return lots.filter((l) => !swapTxs.has(l.txHash));
+}
+
+/** Advance tax is due once the year's tax is at least this (s.208). */
+export const ADVANCE_TAX_FROM_INR = 10_000;
+
+/**
+ * The next advance-tax instalment still to come for the year running at `now`, by the date in India: null for a
+ * past year, under ₹10,000 of tax, or after 15 March.
+ */
+export function nextAdvanceTax(fy: string, totalTaxInr: number, now = new Date()) {
+  if (fyOf(now) !== fy || totalTaxInr < ADVANCE_TAX_FROM_INR) return null;
+  const today = istDate(now.toISOString());
+  return advanceTaxSchedule(fy, totalTaxInr).find((i) => i.due >= today) ?? null;
 }
 
 /** Advance tax instalments for the current year: cumulative share due by each date. */

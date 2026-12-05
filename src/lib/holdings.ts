@@ -1,4 +1,4 @@
-import { CESS_RATE, TAX_RATE, type OpenLot } from "./tax";
+import { apportion, CESS_RATE, TAX_RATE, type OpenLot } from "./tax";
 
 // "If you sold everything you hold today": each token the wallets hold now, valued at today's
 // price, and matched first-in-first-out against the purchases not yet sold, exactly as a real sale
@@ -69,21 +69,7 @@ export const DUST_INR = 100;
 /** At most this many holdings get a line of their own. */
 export const LINES_SHOWN = 5;
 
-/** Splits a whole-rupee total in proportion to the weights, in whole rupees that sum to it exactly (largest remainder). */
-export function apportion(total: number, weights: number[]): number[] {
-  const sum = weights.reduce((s, w) => s + w, 0);
-  if (!(sum > 0) || !(total > 0)) return weights.map(() => 0);
-  const raw = weights.map((w) => (total * w) / sum);
-  const out = raw.map((r) => Math.floor(r));
-  let left = total - out.reduce((s, x) => s + x, 0);
-  const fraction = (i: number) => raw[i] - Math.floor(raw[i]);
-  for (const i of raw.map((_, i) => i).sort((a, b) => fraction(b) - fraction(a))) {
-    if (left <= 0) break;
-    out[i]++;
-    left--;
-  }
-  return out;
-}
+export { apportion };
 
 export function ifSoldToday(
   openLots: OpenLot[],

@@ -1,0 +1,259 @@
+{
+  "_about": "Golden cases for computeReport, derived by hand from s.115BBH and Schedule VDA (not by running the code). Swaps are [mint, amount, usdPrice]; 1 USD = Rs 80 unless `rates` is given. `rows` lists the expected rows for `rowsOf` (or all rows), in order; only the fields given are checked.",
+  "cases": [
+    {
+      "id": "gain-taxed-30-plus-cess",
+      "why": "Cost Rs 8,000 ($100), sale Rs 24,000 ($300): gain Rs 16,000; tax 30% = 4,800, cess 4% of the tax = 192, total 4,992. The purchase was in FY 2024-25, so only the sale is a row.",
+      "fy": "2025-26",
+      "swaps": [
+        { "time": "2025-01-10T10:00:00Z", "sold": ["USDC", 100, 1], "bought": ["BONK", 1000000, 0.0001] },
+        { "time": "2025-06-10T10:00:00Z", "sold": ["BONK", 1000000, 0.0003], "bought": ["USDC", 300, 1] }
+      ],
+      "rows": [
+        { "mint": "BONK", "amount": 1000000, "acquiredOn": "2025-01-10", "transferredOn": "2025-06-10", "costInr": 8000, "considerationInr": 24000, "gainInr": 16000, "incomeInr": 16000, "costSource": "fifo" }
+      ],
+      "totals": { "considerationInr": 24000, "costInr": 8000, "incomeInr": 16000, "ignoredLossInr": 0, "taxInr": 4800, "cessInr": 192, "totalTaxInr": 4992 },
+      "swapsInYear": 1
+    },
+    {
+      "id": "no-set-off-across-tokens",
+      "why": "BONK gains Rs 8,000, JUP loses Rs 4,000. Losses can't be set off, so income is 8,000 (not 4,000); tax 2,400 + 96. USDC typed at Rs 80, so spending it is neither gain nor loss.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2025-05-01T00:00:00Z", "sold": ["USDC", 100, 1], "bought": ["BONK", 1000, 0.1] },
+        { "time": "2025-05-01T00:00:01Z", "sold": ["USDC", 100, 1], "bought": ["JUP", 100, 1] },
+        { "time": "2025-06-01T00:00:00Z", "sold": ["BONK", 1000, 0.2], "bought": ["USDC", 200, 1] },
+        { "time": "2025-06-02T00:00:00Z", "sold": ["JUP", 100, 0.5], "bought": ["USDC", 50, 1] }
+      ],
+      "rowsOf": ["BONK", "JUP"],
+      "rows": [
+        { "mint": "BONK", "costInr": 8000, "considerationInr": 16000, "gainInr": 8000, "incomeInr": 8000 },
+        { "mint": "JUP", "costInr": 8000, "considerationInr": 4000, "gainInr": -4000, "incomeInr": 0 }
+      ],
+      "totals": { "considerationInr": 36000, "costInr": 32000, "incomeInr": 8000, "ignoredLossInr": -4000, "taxInr": 2400, "cessInr": 96, "totalTaxInr": 2496 }
+    },
+    {
+      "id": "one-sale-two-lots-nil-per-line",
+      "why": "20 JUP sold for Rs 3,200 from lots costing Rs 800 and Rs 2,400. Schedule VDA has one line per acquisition date and 'nil in case of loss' per line: income 800 + 0 = 800, the 800 loss on the second lot is ignored.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2025-04-05T00:00:00Z", "sold": ["USDC", 10, 1], "bought": ["JUP", 10, 1] },
+        { "time": "2025-04-06T00:00:00Z", "sold": ["USDC", 30, 1], "bought": ["JUP", 10, 3] },
+        { "time": "2025-07-01T00:00:00Z", "sold": ["JUP", 20, 2], "bought": ["USDC", 40, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [
+        { "amount": 10, "acquiredOn": "2025-04-05", "transferredOn": "2025-07-01", "costInr": 800, "considerationInr": 1600, "gainInr": 800, "incomeInr": 800, "costSource": "fifo" },
+        { "amount": 10, "acquiredOn": "2025-04-06", "transferredOn": "2025-07-01", "costInr": 2400, "considerationInr": 1600, "gainInr": -800, "incomeInr": 0, "costSource": "fifo" }
+      ],
+      "totals": { "considerationInr": 6400, "costInr": 6400, "incomeInr": 800, "ignoredLossInr": -800, "taxInr": 240, "cessInr": 9.6, "totalTaxInr": 249.6 }
+    },
+    {
+      "id": "fifo-partial-lots",
+      "why": "Lots: 10 @ Rs 80, 10 @ Rs 160. Sale of 15 uses all of lot 1 and 5 of lot 2; the next sale of 5 uses the rest of lot 2. Income 1,600 + 400 + 800 = 2,800; tax 840 + 33.6. The USDC received stays as open lots at Rs 80.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2025-04-05T00:00:00Z", "sold": ["USDC", 10, 1], "bought": ["JUP", 10, 1] },
+        { "time": "2025-04-06T00:00:00Z", "sold": ["USDC", 20, 1], "bought": ["JUP", 10, 2] },
+        { "time": "2025-07-01T00:00:00Z", "sold": ["JUP", 15, 3], "bought": ["USDC", 45, 1] },
+        { "time": "2025-08-01T00:00:00Z", "sold": ["JUP", 5, 4], "bought": ["USDC", 20, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [
+        { "amount": 10, "acquiredOn": "2025-04-05", "transferredOn": "2025-07-01", "costInr": 800, "considerationInr": 2400, "incomeInr": 1600 },
+        { "amount": 5, "acquiredOn": "2025-04-06", "transferredOn": "2025-07-01", "costInr": 800, "considerationInr": 1200, "incomeInr": 400 },
+        { "amount": 5, "acquiredOn": "2025-04-06", "transferredOn": "2025-08-01", "costInr": 800, "considerationInr": 1600, "incomeInr": 800 }
+      ],
+      "totals": { "incomeInr": 2800, "taxInr": 840, "cessInr": 33.6, "totalTaxInr": 873.6 },
+      "openLots": [
+        { "mint": "USDC", "amount": 45, "inrPerToken": 80, "acquiredOn": "2025-07-01", "source": "fifo" },
+        { "mint": "USDC", "amount": 20, "inrPerToken": 80, "acquiredOn": "2025-08-01", "source": "fifo" }
+      ]
+    },
+    {
+      "id": "unpriced-swap-is-listed-not-taxed",
+      "why": "Neither side has a price, so there is no consideration to report: no row, listed under unpriced, not counted as a priced swap.",
+      "fy": "2025-26",
+      "swaps": [{ "time": "2025-05-02T00:00:00Z", "sold": ["JUP", 1, 0], "bought": ["XYZ", 1, 0] }],
+      "rows": [],
+      "unpriced": 1,
+      "swapsInYear": 0
+    },
+    {
+      "id": "unpriced-swap-still-moves-lots",
+      "todo": "F5",
+      "why": "F5. The unpriced JUP -> XYZ swap still gives up the 10 JUP bought first, so the later sale of 10 JUP uses the second purchase (Rs 4,000), not the first (Rs 800): consideration Rs 4,800, income 800. XYZ gets no lot (no value to cost it at).",
+      "fy": "2025-26",
+      "swaps": [
+        { "time": "2025-05-01T00:00:00Z", "sold": ["USDC", 10, 1], "bought": ["JUP", 10, 1] },
+        { "time": "2025-05-02T00:00:00Z", "sold": ["JUP", 10, 0], "bought": ["XYZ", 5, 0] },
+        { "time": "2025-05-03T00:00:00Z", "sold": ["USDC", 50, 1], "bought": ["JUP", 10, 5] },
+        { "time": "2025-05-04T00:00:00Z", "sold": ["JUP", 10, 6], "bought": ["USDC", 60, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [{ "amount": 10, "acquiredOn": "2025-05-03", "costInr": 4000, "considerationInr": 4800, "incomeInr": 800, "costSource": "fifo" }],
+      "unpriced": 1,
+      "noOpenLotsOf": ["XYZ"]
+    },
+    {
+      "id": "no-cost-known-counts-at-zero",
+      "why": "Nothing in the history shows BONK being bought: cost Rs 0, the strictest reading; the acquisition date is left blank, never guessed.",
+      "fy": "2025-26",
+      "swaps": [{ "time": "2025-08-01T00:00:00Z", "sold": ["BONK", 1000, 0.1], "bought": ["USDC", 100, 1] }],
+      "rows": [{ "mint": "BONK", "costInr": 0, "considerationInr": 8000, "incomeInr": 8000, "acquiredOn": null, "costSource": "unknown" }],
+      "unknownCost": [{ "mint": "BONK", "symbol": "BONK", "amount": 1000, "considerationInr": 8000, "source": "unknown" }],
+      "totals": { "incomeInr": 8000, "incomeFromUnknownCostInr": 8000, "incomeFromEstimatedCostInr": 0 }
+    },
+    {
+      "id": "typed-purchase-price",
+      "why": "The user typed Rs 5 per BONK, bought 1 Nov 2024: cost 5,000, income 3,000, and the date goes on the line.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "BONK", "inrPerToken": 5, "acquiredOn": "2024-11-01" }],
+      "swaps": [{ "time": "2025-08-01T00:00:00Z", "sold": ["BONK", 1000, 0.1], "bought": ["USDC", 100, 1] }],
+      "rows": [{ "mint": "BONK", "costInr": 5000, "considerationInr": 8000, "incomeInr": 3000, "acquiredOn": "2024-11-01", "costSource": "manual" }],
+      "unknownCost": [{ "mint": "BONK", "symbol": "BONK", "amount": 1000, "considerationInr": 8000, "source": "manual" }],
+      "totals": { "incomeInr": 3000, "incomeFromUnknownCostInr": 0 }
+    },
+    {
+      "id": "typed-date-after-sale-left-blank",
+      "why": "A purchase date after the sale can't be the purchase sold: the cell stays blank, the price still counts.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "BONK", "inrPerToken": 5, "acquiredOn": "2025-09-01" }],
+      "swaps": [{ "time": "2025-08-01T00:00:00Z", "sold": ["BONK", 1000, 0.1], "bought": ["USDC", 100, 1] }],
+      "rows": [{ "mint": "BONK", "costInr": 5000, "acquiredOn": null, "costSource": "manual" }]
+    },
+    {
+      "id": "estimate-arrival-lots-fifo",
+      "why": "Two transfers in (10 @ Rs 300 on 1 May, 10 @ Rs 500 on 1 Aug) are dated lots, used oldest first. Sales of Rs 4,000 each: income 1,000 then nil (loss 1,000).",
+      "fy": "2025-26",
+      "swaps": [
+        { "time": "2025-06-01T00:00:00Z", "sold": ["JUP", 10, 5], "bought": ["USDC", 50, 1] },
+        { "time": "2025-09-01T00:00:00Z", "sold": ["JUP", 10, 5], "bought": ["USDC", 50, 1] }
+      ],
+      "estimates": {
+        "lots": [
+          { "mint": "JUP", "time": "2025-05-01T00:00:00Z", "amount": 10, "inrPerToken": 300 },
+          { "mint": "JUP", "time": "2025-08-01T00:00:00Z", "amount": 10, "inrPerToken": 500 }
+        ],
+        "series": {},
+        "firstActivity": "2025-04-01T00:00:00Z"
+      },
+      "rowsOf": ["JUP"],
+      "rows": [
+        { "acquiredOn": "2025-05-01", "costInr": 3000, "considerationInr": 4000, "incomeInr": 1000, "costSource": "estimate" },
+        { "acquiredOn": "2025-08-01", "costInr": 5000, "considerationInr": 4000, "gainInr": -1000, "incomeInr": 0, "costSource": "estimate" }
+      ],
+      "totals": { "incomeInr": 1000, "incomeFromEstimatedCostInr": 1000 }
+    },
+    {
+      "id": "estimate-lowest-price-since-first-activity",
+      "why": "No purchase or earlier arrival: cost is the lowest daily price between first activity (1 Apr) and the sale (1 Jun), Rs 250 on 1 May. The Rs 100 on 1 Jul is after the sale and the 1 Aug transfer arrives after it: both ignored.",
+      "fy": "2025-26",
+      "swaps": [{ "time": "2025-06-01T00:00:00Z", "sold": ["JUP", 10, 5], "bought": ["USDC", 50, 1] }],
+      "estimates": {
+        "lots": [{ "mint": "JUP", "time": "2025-08-01T00:00:00Z", "amount": 10, "inrPerToken": 1 }],
+        "series": { "JUP": [["2025-04-01T00:00:00Z", 400], ["2025-05-01T00:00:00Z", 250], ["2025-06-01T00:00:00Z", 400], ["2025-07-01T00:00:00Z", 100]] },
+        "firstActivity": "2025-04-01T00:00:00Z"
+      },
+      "rowsOf": ["JUP"],
+      "rows": [{ "acquiredOn": "2025-05-01", "transferredOn": "2025-06-01", "costInr": 2500, "considerationInr": 4000, "incomeInr": 1500, "costSource": "estimate" }]
+    },
+    {
+      "id": "estimate-no-point-in-window-uses-sale-day-price",
+      "why": "The only daily price (Rs 300, 1 Jan) is before first activity: the price in force on the sale day is used, dated the sale day.",
+      "fy": "2025-26",
+      "swaps": [{ "time": "2025-06-01T06:00:00Z", "sold": ["JUP", 10, 5], "bought": ["USDC", 50, 1] }],
+      "estimates": { "lots": [], "series": { "JUP": [["2025-01-01T00:00:00Z", 300]] }, "firstActivity": "2025-04-01T00:00:00Z" },
+      "rowsOf": ["JUP"],
+      "rows": [{ "acquiredOn": "2025-06-01", "costInr": 3000, "incomeInr": 1000, "costSource": "estimate" }]
+    },
+    {
+      "id": "typed-price-replaces-every-estimate",
+      "why": "A typed Rs 1 per JUP beats both the Rs 300 arrival lot and the Rs 200 daily price: cost 10, income 3,990.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "JUP", "inrPerToken": 1, "kind": "user" }],
+      "swaps": [{ "time": "2025-06-01T00:00:00Z", "sold": ["JUP", 10, 5], "bought": ["USDC", 50, 1] }],
+      "estimates": {
+        "lots": [{ "mint": "JUP", "time": "2025-05-01T00:00:00Z", "amount": 10, "inrPerToken": 300 }],
+        "series": { "JUP": [["2025-04-01T00:00:00Z", 200]] },
+        "firstActivity": "2025-04-01T00:00:00Z"
+      },
+      "rowsOf": ["JUP"],
+      "rows": [{ "costInr": 10, "considerationInr": 4000, "incomeInr": 3990, "costSource": "manual" }]
+    },
+    {
+      "id": "fy-boundary-last-second-of-march-ist",
+      "why": "18:29:59Z on 31 Mar is 23:59:59 IST: FY 2025-26. The buy on 1 Mar is in the year too, so 2 swaps.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2026-03-01T00:00:00Z", "sold": ["USDC", 10, 1], "bought": ["JUP", 10, 1] },
+        { "time": "2026-03-31T18:29:59Z", "sold": ["JUP", 5, 2], "bought": ["USDC", 10, 1] },
+        { "time": "2026-03-31T18:30:00Z", "sold": ["JUP", 5, 3], "bought": ["USDC", 15, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [{ "amount": 5, "acquiredOn": "2026-03-01", "transferredOn": "2026-03-31", "costInr": 400, "considerationInr": 800, "incomeInr": 400 }],
+      "swapsInYear": 2
+    },
+    {
+      "id": "fy-boundary-first-second-of-april-ist",
+      "why": "18:30:00Z on 31 Mar is 00:00 IST on 1 Apr: FY 2026-27, dated 1 Apr. The other 5 JUP of the 1 Mar lot cost Rs 400.",
+      "fy": "2026-27",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2026-03-01T00:00:00Z", "sold": ["USDC", 10, 1], "bought": ["JUP", 10, 1] },
+        { "time": "2026-03-31T18:29:59Z", "sold": ["JUP", 5, 2], "bought": ["USDC", 10, 1] },
+        { "time": "2026-03-31T18:30:00Z", "sold": ["JUP", 5, 3], "bought": ["USDC", 15, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [{ "amount": 5, "acquiredOn": "2026-03-01", "transferredOn": "2026-04-01", "costInr": 400, "considerationInr": 1200, "incomeInr": 800 }],
+      "swapsInYear": 1
+    },
+    {
+      "id": "transfer-date-is-indian-date",
+      "why": "20:00Z on 30 Jun is 01:30 IST on 1 Jul: the date of transfer is 1 Jul.",
+      "fy": "2025-26",
+      "swaps": [{ "time": "2025-06-30T20:00:00Z", "sold": ["BONK", 1000, 0.1], "bought": ["USDC", 100, 1] }],
+      "rows": [{ "mint": "BONK", "transferredOn": "2025-07-01" }]
+    },
+    {
+      "id": "rounding-a-sale-adds-up-to-its-consideration",
+      "why": "3 JUP from three Rs 8 lots sold for $1.25 = Rs 100. Each line is whole rupees and the lines of one sale add up to the sale: 34 + 33 + 33 (largest remainder, first line first on a tie), not 33 x 3 = 99.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2025-05-01T00:00:00Z", "sold": ["USDC", 0.1, 1], "bought": ["JUP", 1, 0.1] },
+        { "time": "2025-05-02T00:00:00Z", "sold": ["USDC", 0.1, 1], "bought": ["JUP", 1, 0.1] },
+        { "time": "2025-05-03T00:00:00Z", "sold": ["USDC", 0.1, 1], "bought": ["JUP", 1, 0.1] },
+        { "time": "2025-06-01T00:00:00Z", "sold": ["JUP", 3, 0.4166666666666667], "bought": ["USDC", 1.25, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [
+        { "acquiredOn": "2025-05-01", "costInr": 8, "considerationInr": 34, "incomeInr": 26 },
+        { "acquiredOn": "2025-05-02", "costInr": 8, "considerationInr": 33, "incomeInr": 25 },
+        { "acquiredOn": "2025-05-03", "costInr": 8, "considerationInr": 33, "incomeInr": 25 }
+      ]
+    },
+    {
+      "id": "rounding-a-lot-cost-is-spent-in-full",
+      "why": "One lot of 3 JUP cost $1.25 = Rs 100, sold 1 JUP at a time for Rs 80. Whole-rupee costs add up to the Rs 100 paid: 33, 34, 33 (rounded cumulatively: 33, 67, 100), not 33 x 3 = 99.",
+      "fy": "2025-26",
+      "manual": [{ "mint": "USDC", "inrPerToken": 80 }],
+      "swaps": [
+        { "time": "2025-05-01T00:00:00Z", "sold": ["USDC", 1.25, 1], "bought": ["JUP", 3, 0.4166666666666667] },
+        { "time": "2025-06-01T00:00:00Z", "sold": ["JUP", 1, 1], "bought": ["USDC", 1, 1] },
+        { "time": "2025-06-02T00:00:00Z", "sold": ["JUP", 1, 1], "bought": ["USDC", 1, 1] },
+        { "time": "2025-06-03T00:00:00Z", "sold": ["JUP", 1, 1], "bought": ["USDC", 1, 1] }
+      ],
+      "rowsOf": ["JUP"],
+      "rows": [
+        { "costInr": 33, "considerationInr": 80, "incomeInr": 47 },
+        { "costInr": 34, "considerationInr": 80, "incomeInr": 46 },
+        { "costInr": 33, "considerationInr": 80, "incomeInr": 47 }
+      ]
+    }
+  ]
+}

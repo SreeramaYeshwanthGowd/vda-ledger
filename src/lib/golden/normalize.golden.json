@@ -1,0 +1,63 @@
+{
+  "_about": "Golden cases for toSwaps (Coingecko wallet trades -> swaps). Trades are [tx, from, to, fromAmount, toAmount, priceFromUsd, priceToUsd, pool]; SOL = So111…, USDC = EPjF…. Expected values worked out by hand.",
+  "cases": [
+    {
+      "id": "duplicate-row-dropped",
+      "why": "The same 40.825403 JUP leg is listed twice under different ids. JUP on chain fell 73.045988 (40.825403 + 32.220585); USDC rose 9.954 + 7.856 = 17.81, and a swap into a stablecoin is valued by it: $17.81.",
+      "trades": [
+        ["tx2", "JUP", "USDC", 40.825403, 9.954, 0.2438, 1, "zerofi"],
+        ["tx2", "JUP", "USDC", 40.825403, 9.954, 0.2438, 1, "zerofi"],
+        ["tx2", "JUP", "USDC", 32.220585, 7.856, 0.2438, 1, "zerofi"]
+      ],
+      "swaps": [{ "sold": ["JUP", 73.045988], "bought": ["USDC", 17.81], "valueUsd": 17.81 }],
+      "stats": { "duplicates": 1, "onchain": 0, "repriced": 0, "unmatched": 0 }
+    },
+    {
+      "id": "route-netted",
+      "why": "INU -> MET, then MET -> SOL through two pools. MET nets to 0 (3377 - 2000 - 1377), so the swap is 1,000,000 INU -> 2.03 SOL, valued by the SOL received: 2.03 x $200 = $406.",
+      "trades": [
+        ["tx3", "INU", "MET", 1000000, 3377, 0.0004, 0.12, "p1"],
+        ["tx3", "MET", "SOL", 2000, 1.2, 0.12, 200, "p2"],
+        ["tx3", "MET", "SOL", 1377, 0.83, 0.12, 200, "p3"]
+      ],
+      "swaps": [{ "sold": ["INU", 1000000], "bought": ["SOL", 2.03], "valueUsd": 406 }],
+      "stats": { "duplicates": 0, "onchain": 0, "repriced": 0, "unmatched": 0 }
+    },
+    {
+      "id": "broken-leg-repaired-from-chain",
+      "why": "The feed lost the ZINU -> USDC hop, so 450 USDC looked sold. The chain says the wallet gave 31,784,156.49 ZINU and got 3.928 SOL; USDC never moved. Valued by the SOL received at the feed's $113.4: $445.4352. Flagged checked on-chain only (the sides agree within 3x: ZINU side = $425.91).",
+      "trades": [
+        ["tx10", "USDC", "SOL", 225.27, 0.225, 1, 113.4, "a"],
+        ["tx10", "USDC", "ZEC", 225.16, 0.017, 1, 1478.6, "b"],
+        ["tx10", "ZINU", "SOL", 15892078, 0.2, 0.0000134, 113.4, "c"]
+      ],
+      "suspect": ["tx10"],
+      "chain": { "tx10": { "ZINU": -31784156.49, "SOL": 3.928 } },
+      "swaps": [{ "sold": ["ZINU", 31784156.49], "bought": ["SOL", 3.928], "valueUsd": 445.4352, "flags": ["onchain"] }],
+      "stats": { "onchain": 1, "repriced": 0 }
+    },
+    {
+      "id": "sides-disagree-valued-by-sol",
+      "why": "0.059 SOL ($11.80) 'bought' $153.50 of ZINU: 13x apart. The SOL side is trusted: $11.80, flagged price checked.",
+      "trades": [["tx4", "SOL", "ZINU", 0.059, 5000000, 200, 0.0000307, "p"]],
+      "swaps": [{ "sold": ["SOL", 0.059], "bought": ["ZINU", 5000000], "valueUsd": 11.8, "flags": ["repriced"] }],
+      "stats": { "repriced": 1 }
+    },
+    {
+      "id": "stablecoin-missing-price-is-a-dollar",
+      "why": "25 USDC received with no price on either side: a dollar is a dollar, $25.",
+      "trades": [["tx9", "BONK", "USDC", 1000000, 25, 0, 0, "p"]],
+      "swaps": [{ "sold": ["BONK", 1000000], "bought": ["USDC", 25], "valueUsd": 25 }]
+    },
+    {
+      "id": "round-trip-skipped",
+      "why": "SOL -> X -> SOL in one transaction: nothing was clearly given up, so no swap.",
+      "trades": [
+        ["tx6", "SOL", "X", 1, 10, 150, 15, "p1"],
+        ["tx6", "X", "SOL", 10, 1, 15, 150, "p2"]
+      ],
+      "swaps": [],
+      "stats": { "unmatched": 1 }
+    }
+  ]
+}
