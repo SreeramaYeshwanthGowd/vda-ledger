@@ -132,6 +132,8 @@ export const TAX_RATE = 0.3;
 export const CESS_RATE = 0.04;
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 const EPS = 1e-12;
+/** About 4.5 units in the last place of a double: the most a subtraction of token amounts leaves behind as rounding. */
+const ULPS = 1e-15;
 
 /** "2025-26" -> IST bounds as UTC ISO strings. FY runs 1 Apr to 31 Mar, Indian time. */
 export function fyBounds(fy: string): { start: Date; end: Date } {
@@ -362,9 +364,10 @@ export function computeReport(
       lots.set(e.mint, q);
     }
     const usd = swapUsdValue(s);
-    // What's left of a lot or a sale below this is floating-point rounding, not tokens: relative to the sale, so a sale
-    // of millions doesn't leave a 1e-10 crumb of a lot to become a line of its own on the next sale (R1-14).
-    const tol = EPS * Math.max(1, s.sold.amount);
+    // What's left of a lot or a sale below this is floating-point rounding, not tokens (R1-14): a few units in the last
+    // place of the sale's amount, so a sale of millions doesn't leave a 1e-10 crumb of a lot to become a line of its own on
+    // the next sale, while a token's smallest real unit (1e-6 of a 6-decimal token, even on a sale of millions) still counts.
+    const tol = Math.max(EPS, ULPS * s.sold.amount);
     if (!usd) {
       // No value to report, but the tokens still left the wallet: their purchases are used up, oldest first, so a
       // later sale isn't matched to them. What came back has no price, so it gets no purchase lot.
@@ -376,7 +379,7 @@ export function computeReport(
         takeCost(queue[0], take);
         queue[0].amount -= take;
         left -= take;
-        if (queue[0].amount <= tol) queue.shift();
+        if (queue[0].amount <= Math.max(tol, EPS * Math.max(1, take))) queue.shift();
       }
       continue;
     }
@@ -394,9 +397,9 @@ export function computeReport(
       pieces.push({ amount: take, cost: takeCost(lot, take), acquiredOn: lot.acquiredOn, source: lot.source, note: lot.note });
       lot.amount -= take;
       remaining -= take;
-      if (lot.amount <= tol) queue.shift();
+      if (lot.amount <= Math.max(tol, EPS * Math.max(1, take))) queue.shift();
     }
-    if (remaining > tol) {
+    if (remaining > EPS * Math.max(1, s.sold.amount)) {
       const m = manual.get(s.sold.mint);
       const series = estimates?.series[s.sold.mint];
       const low = !m && series?.length ? lowestBetween(series, Math.min(firstActivityMs, t.getTime()), t.getTime()) : null;

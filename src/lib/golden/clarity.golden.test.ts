@@ -127,6 +127,22 @@ describe("golden R1-14: float tolerance", () => {
       ["2026-05-03", "2026-07-01"],
     ]);
   });
+
+  it("but a token's smallest real unit is not rounding: 2,347,742.816895 sold from lots of 2,347,742.816894 and 0.000001 gives 2 lines", () => {
+    // From the busy sample (Leverd, 11 Oct 2026): 0.000001 is one unit of a 6-decimal token, 2,000 times what a double
+    // can be off by at 2.3 million (about 5e-10). It was bought (the feed says for $14.325, ₹1,146 at ₹80) and sold, so it
+    // has its line: cost ₹1,146, sale ₹0 (the sale's value goes by amount), a ₹1,146 loss the law ignores.
+    const swaps: Swap[] = [
+      { id: "a", txHash: "a", time: "2026-10-11T01:00:00Z", wallet: "W", sold: { mint: "USDC", symbol: "USDC", amount: 1000, usdPrice: 1 }, bought: { mint: "L", symbol: "L", amount: 2347742.816894, usdPrice: 1000 / 2347742.816894 } },
+      { id: "b", txHash: "b", time: "2026-10-11T02:00:00Z", wallet: "W", sold: { mint: "USDC", symbol: "USDC", amount: 14.325, usdPrice: 1 }, bought: { mint: "L", symbol: "L", amount: 0.000001, usdPrice: 14325000 } },
+      { id: "c", txHash: "c", time: "2026-10-11T03:00:00Z", wallet: "W", sold: { mint: "L", symbol: "L", amount: 2347742.816895, usdPrice: 0 }, bought: { mint: "USDC", symbol: "USDC", amount: 500, usdPrice: 1 } },
+    ];
+    const rows = computeReport(swaps, [[0, 80]] as RateSeries, "2026-27", [{ mint: "USDC", inrPerToken: 80 }]).rows.filter((r) => r.mint === "L");
+    expect(rows.map((r) => [r.costInr, r.considerationInr, r.gainInr])).toEqual([
+      [80000, 40000, -40000],
+      [1146, 0, -1146],
+    ]);
+  });
 });
 
 describe("golden R1-14: the rate limit behind a shared address (a blink proxy)", () => {
