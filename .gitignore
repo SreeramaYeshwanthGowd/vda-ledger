@@ -37,6 +37,10 @@ yarn-error.log*
 # vercel
 .vercel
 
+# unslop audit: screenshots and the raw judge draft stay local
+/docs/judging/unslop-2026-12-05/shots/
+/docs/judging/unslop-2026-12-05/fable-raw.md
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
