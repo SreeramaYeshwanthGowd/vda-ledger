@@ -20,7 +20,8 @@ import { Table, useTableTreeData, useTableTreeState, proportional, pixel } from 
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { fyOf, nextAdvanceTax, taxParts, toEfilingCsv, toScheduleVdaCsv, type IncomeHead, type TaxReport } from "@/lib/tax";
 import { buildTree, type TreeNode } from "@/lib/tree";
-import { count, inr, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
+import { looksLikeTotal, perTokenFrom, shownValue, type PriceUnit } from "@/lib/typed";
+import { count, inr, inr2, inrShort, niceDate, qty, qtyShort, shortAddr } from "@/lib/format";
 import type { Proof } from "@/lib/proof";
 import { DUST_INR, ifSoldToday, type HoldingsData, type IfSoldToday } from "@/lib/holdings";
 import { CREDIT_URL } from "@/lib/credit";
@@ -191,6 +192,9 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
 
 const TOKENS_SHOWN = 25;
 
+/** A typed price in words: ₹5, ₹1,250.50, ₹0.0008 */
+const price = (v: number) => (v >= 1 ? inr2(v).replace(/\.00$/, "") : `₹${Number(v.toPrecision(4))}`);
+
 /**
  * Share the answer as a link that X, WhatsApp and Telegram show as a card. The server works the
  * number out again and signs it, so a shared card can't be edited into a different figure.
@@ -313,8 +317,13 @@ export default function Results({
     manualCount > 0 && `${manualCount} priced by you`,
     stillUnknown > 0 && `${stillUnknown} counted at ₹0 cost`,
   ].filter((k): k is string => !!k);
-  // Tokens still counted as free first: those are the ones worth typing a price for.
-  const needsPrice = [...report.unknownCost].sort((a, b) => Number(b.source === "unknown") - Number(a.source === "unknown"));
+  // Tokens still counted at ₹0 first: those are the ones worth typing a price for. One the user has typed a price for
+  // keeps its place, so the row being edited doesn't jump out of view.
+  const first = (u: (typeof report.unknownCost)[number]) => Number(u.source === "unknown" || u.mint in costs);
+  const needsPrice = [...report.unknownCost].sort((a, b) => first(b) - first(a));
+  // Per token: how the user is typing the price ("Total paid" by default), and a per-token price held back to ask about.
+  const [units, setUnits] = useState<Record<string, PriceUnit>>({});
+  const [confirm, setConfirm] = useState<{ mint: string; value: number } | null>(null);
   const fileBase = `schedule-vda-fy${report.fy}-${wallets.map(shortAddr).join("-").replace(/…/g, "")}`;
   const undated = report.rows.filter((r) => !r.acquiredOn).length;
   // No swaps at all in the year (priced or not): nothing to break down, file or share.
@@ -490,7 +499,7 @@ export default function Results({
                     ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
                     : "",
                   stillUnknown > 0 ? "The ones marked \"No price\" had no market price we could find, so they count at ₹0 cost, which makes your tax higher." : "",
-                  "Know what you really paid? Type it in per token and press Apply (or Enter): everything updates.",
+                  "Know what you really paid? Type the total you paid for the tokens sold (or switch to Per token) and press Apply (or Enter): everything updates.",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -507,8 +516,21 @@ export default function Results({
               )}
               {unknownShown.map((u) => {
                 const c = costs[u.mint];
+                const unit = units[u.mint] ?? "total";
+                const asking = confirm?.mint === u.mint ? confirm.value : null;
+                // A per-token price that would make these tokens cost over 100 times their sale is held back and asked about.
+                const commit = (v: number | null) => {
+                  const value = v ?? 0;
+                  if (unit === "token" && value > 0 && looksLikeTotal(value, u.amount, u.considerationInr)) {
+                    setConfirm({ mint: u.mint, value });
+                    return;
+                  }
+                  setConfirm(null);
+                  onCost(u.mint, perTokenFrom(value, unit, u.amount));
+                };
                 return (
-                  <HStack key={u.mint} gap={4} vAlign="end" wrap="wrap">
+                  <VStack key={u.mint} gap={2}>
+                  <HStack gap={4} vAlign="end" wrap="wrap">
                     <VStack gap={0.5} width={260}>
                       <Text weight="semibold">{u.symbol}</Text>
                       <Text type="supporting" color="secondary">
@@ -519,10 +541,22 @@ export default function Results({
                       </Text>
                     </VStack>
                     <VStack gap={1}>
+                      <SegmentedControl
+                        label={`Enter what you paid for ${u.symbol} in total or per token`}
+                        value={unit}
+                        onChange={(v) => {
+                          setUnits((m) => ({ ...m, [u.mint]: v as PriceUnit }));
+                          setConfirm(null);
+                        }}
+                        size="sm"
+                      >
+                        <SegmentedControlItem value="total" label="Total paid" />
+                        <SegmentedControlItem value="token" label="Per token" />
+                      </SegmentedControl>
                       <NumberInput
-                        label={`What you paid per ${u.symbol}`}
-                        value={c?.inr ?? null}
-                        onChange={(v) => onCost(u.mint, v ?? 0)}
+                        label={unit === "total" ? `What you paid for these ${qtyShort(u.amount)} ${u.symbol}` : `What you paid per ${u.symbol}`}
+                        value={shownValue(c?.inr, unit, u.amount)}
+                        onChange={commit}
                         min={0}
                         step={null}
                         units="₹"
@@ -547,6 +581,39 @@ export default function Results({
                       />
                     )}
                   </HStack>
+                  {asking !== null && (
+                    <Card variant="yellow" padding={4}>
+                      <VStack gap={2}>
+                        <Text weight="semibold">Did you mean the total you paid?</Text>
+                        <Text>
+                          {price(asking)} per token makes these {qtyShort(u.amount)} {u.symbol} cost {inr(asking * u.amount)}, but they sold for{" "}
+                          {inr(u.considerationInr)}. Nothing has changed yet.
+                        </Text>
+                        <HStack gap={2} wrap="wrap">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            label={`Yes, ${price(asking)} was the total`}
+                            onClick={() => {
+                              setUnits((m) => ({ ...m, [u.mint]: "total" }));
+                              setConfirm(null);
+                              onCost(u.mint, perTokenFrom(asking, "total", u.amount));
+                            }}
+                          />
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            label={`No, ${price(asking)} per token`}
+                            onClick={() => {
+                              setConfirm(null);
+                              onCost(u.mint, asking);
+                            }}
+                          />
+                        </HStack>
+                      </VStack>
+                    </Card>
+                  )}
+                  </VStack>
                 );
               })}
               {report.unknownCost.length > 5 && (
