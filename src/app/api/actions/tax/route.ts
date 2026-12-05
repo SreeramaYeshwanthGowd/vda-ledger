@@ -21,7 +21,7 @@ const runs = new Map<string, Promise<CardSummary>>();
  * `?fy=` and answers with the result as the next card, with a button to the full report. If the
  * report takes longer than BUDGET_MS (a busy wallet's first look), the answer is a card that says
  * so, with "Check again"; the work carries on, and the next press picks up the same run.
- * Nothing is signed and no SOL is needed.
+ * Checking signs nothing and needs no SOL; the result card's "Record on Solana" (record/route.ts) is the only signature.
  */
 export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;

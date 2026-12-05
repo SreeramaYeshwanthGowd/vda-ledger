@@ -10,10 +10,16 @@ import { FileInput } from "@astryxdesign/core/FileInput";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { Text } from "@astryxdesign/core/Text";
 import { Link } from "@astryxdesign/core/Link";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { checkProof, hashesInMessage, sha256Hex, yearInMessage, type Proof } from "@/lib/proof";
-import { checkAnchor, type AnchorTx } from "@/lib/anchor";
+import { checkAnchor, checkRecord, yearsInItrCsv, type AnchorTx } from "@/lib/anchor";
 
-type Result = { ok: boolean; lines: string[]; tx?: string; memo?: string };
+type Result = { ok: boolean; title?: string; lines: string[]; tx?: string; memo?: string };
+type Mode = "proof" | "tx";
+
+const when = (blockTime: number | null) =>
+  blockTime ? new Date(blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "an unknown time";
 
 const single = (f: File | File[] | null) => (Array.isArray(f) ? (f[0] ?? null) : f);
 
@@ -29,17 +35,68 @@ export default function VerifyForm() {
   const [result, setResult] = useState<Result | null>(null);
   const [hasSample, setHasSample] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [mode, setMode] = useState<Mode>("proof");
+  const [sig, setSig] = useState("");
+  const [signer, setSigner] = useState("");
 
   useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    // /verify?tx=<signature>, linked from the blink after "Record on Solana": check that record straight away.
+    const tx = q.get("tx");
+    if (tx)
+      queueMicrotask(() => {
+        setMode("tx");
+        setSig(tx);
+        void checkTx(tx, "", null);
+      });
     fetch(SAMPLE_PROOF, { method: "HEAD" })
       .then((r) => {
         setHasSample(r.ok);
         // /verify?sample=1, linked from a sample wallet's report: check the sample proof straight away.
-        if (r.ok && new URLSearchParams(window.location.search).has("sample")) void trySample();
+        if (r.ok && !tx && q.has("sample")) void trySample();
       })
       .catch(() => setHasSample(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function switchMode(m: Mode) {
+    setMode(m);
+    setResult(null);
+  }
+
+  // The sample proof's record on Solana, checked by its transaction alone, with the same ITR file.
+  async function trySampleTx() {
+    const [proof, csv] = await Promise.all([fetch(SAMPLE_PROOF).then((r) => r.json() as Promise<Proof>), fetch(SAMPLE_CSV).then((r) => (r.ok ? r.text() : null))]);
+    const file = csv === null ? null : new File([csv], "schedule-vda-itr.csv", { type: "text/csv" });
+    setSig(proof.anchorTx ?? "");
+    setSigner(proof.address);
+    setCsvFile(file);
+    await checkTx(proof.anchorTx ?? "", proof.address, file);
+  }
+
+  async function checkTx(signature = sig, wallet = signer, csv = csvFile) {
+    setChecking(true);
+    try {
+      const res = await fetch(`/api/solana?op=tx&sig=${encodeURIComponent(signature.trim())}`);
+      const tx = await res.json();
+      if (!res.ok) return setResult({ ok: false, title: "Not verified", lines: [String(tx.error ?? "The transaction could not be read.")] });
+      const text = csv ? await csv.text() : null;
+      const check = checkRecord(tx as AnchorTx, text === null ? null : await sha256Hex(text), { wallet, fileYears: text === null ? [] : yearsInItrCsv(text) });
+      const lines = [check.reason];
+      if (check.fy) lines.push(`The memo names FY ${check.fy}, recorded on Solana on ${when(tx.blockTime)}.`);
+      setResult({
+        ok: check.ok,
+        title: !check.ok ? "Not verified" : csv ? "Verified" : "Recorded on Solana",
+        lines,
+        tx: check.fy ? signature.trim() : undefined,
+        memo: tx.memo ? String(tx.memo) : undefined,
+      });
+    } catch {
+      setResult({ ok: false, title: "Not verified", lines: ["Couldn't reach the server just now. Try again in a minute."] });
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function trySample() {
     const [proof, csv] = await Promise.all([fetch(SAMPLE_PROOF).then((r) => r.text()), fetch(SAMPLE_CSV).then((r) => (r.ok ? r.text() : null))]);
@@ -91,8 +148,7 @@ export default function VerifyForm() {
       } else {
         const check = checkAnchor(tx as AnchorTx, sig.signed.length ? sig.signed : [p.address], covered, yearInMessage(p.message));
         anchorOk = check.ok;
-        const when = tx.blockTime ? new Date(tx.blockTime * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "unknown time";
-        lines.push(check.ok ? `Recorded on Solana on ${when}.` : `On-chain record: ${check.reason}`);
+        lines.push(check.ok ? `Recorded on Solana on ${when(tx.blockTime)}.` : `On-chain record: ${check.reason}`);
         // The memo exactly as the chain has it, so anyone can compare it with the file's SHA-256 themselves.
         if (tx.memo) memo = String(tx.memo);
       }
@@ -103,6 +159,58 @@ export default function VerifyForm() {
   return (
     <Card padding={6}>
       <VStack gap={5}>
+        <SegmentedControl label="Check with" value={mode} onChange={(v) => switchMode(v as Mode)}>
+          <SegmentedControlItem value="proof" label="A proof file" />
+          <SegmentedControlItem value="tx" label="A Solana transaction" />
+        </SegmentedControl>
+        {mode === "tx" ? (
+          <>
+            {hasSample && (
+              <HStack gap={3} vAlign="center" wrap="wrap">
+                <Button variant="secondary" label="Try a sample record" onClick={() => void trySampleTx()} isDisabled={checking} />
+                <Text type="supporting" color="secondary">
+                  Loads a real record made with this app, and its ITR file, then checks them.
+                </Text>
+              </HStack>
+            )}
+            <TextInput
+              label="Transaction signature"
+              description="From “Record on Solana”: the wallet or Solscan shows it."
+              value={sig}
+              onChange={(v) => {
+                setSig(v);
+                setResult(null);
+              }}
+              hasSpellCheck={false}
+            />
+            <TextInput
+              label="Wallet that should have signed"
+              description="Optional: the client's wallet address."
+              isOptional
+              value={signer}
+              onChange={(v) => {
+                setSigner(v);
+                setResult(null);
+              }}
+              hasSpellCheck={false}
+            />
+            <FileInput
+              label="ITR file (.csv)"
+              description="Optional: checks it's the file that was recorded, and that its sales are in the recorded year."
+              isOptional
+              accept=".csv,text/csv"
+              value={csvFile}
+              onChange={(f) => {
+                setCsvFile(single(f));
+                setResult(null);
+              }}
+            />
+            <HStack>
+              <Button variant="primary" label="Check" onClick={() => void checkTx()} isLoading={checking} isDisabled={!sig.trim()} />
+            </HStack>
+          </>
+        ) : (
+          <>
         {hasSample && (
           <HStack gap={3} vAlign="center" wrap="wrap">
             <Button variant="secondary" label="Try a sample proof" onClick={() => void trySample()} isDisabled={checking} />
@@ -147,8 +255,15 @@ export default function VerifyForm() {
         <HStack>
           <Button variant="primary" label="Verify" onClick={() => void check()} isLoading={checking} isDisabled={!proofText.trim()} />
         </HStack>
+          </>
+        )}
         {result && (
-          <Banner status={result.ok ? "success" : "error"} title={result.ok ? "Verified" : "Not verified"} description={result.lines.join(" ")} collapsible={false} />
+          <Banner
+            status={result.ok ? "success" : "error"}
+            title={result.title ?? (result.ok ? "Verified" : "Not verified")}
+            description={result.lines.join(" ")}
+            collapsible={false}
+          />
         )}
         {result?.memo && (
           <VStack gap={1}>

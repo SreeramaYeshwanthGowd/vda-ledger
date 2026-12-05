@@ -10,36 +10,29 @@ import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { Link } from "@astryxdesign/core/Link";
 import { shortAddr } from "@/lib/format";
-import { connect, useSolanaWallets } from "@/lib/wallet";
+import { checkSignable, pressBlocked, stepFor, type BlinkAction, type LinkedAction } from "@/lib/blink-client";
+import { canSendTransactions, connect, signAndSend, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import Waiting from "./Waiting";
 
-// A tiny blink client: renders our Solana Action from its API the way a wallet or X would,
-// so it can be tried without a blink-aware extension.
-
-interface LinkedAction {
-  type: "transaction" | "message" | "post" | "external-link";
-  href: string;
-  label: string;
-}
-interface Action {
-  type?: "action" | "completed";
-  icon: string;
-  title: string;
-  description: string;
-  label: string;
-  links?: { actions: LinkedAction[] };
-}
+// A tiny blink client: renders our Solana Action from its API the way a wallet or X would, so it can be tried without
+// a blink-aware extension. "Record on Solana" hands the unsigned memo transaction to the connected wallet, which shows
+// it and lets the user decide; this page never signs or sends anything itself.
 
 const ACTION_API = "/api/actions/tax";
 const SAMPLE = "H4osqQzpS9NMywUemGAdytntePEtP1ZvSrsSoW1bVRRC";
 
+type Connected = { wallet: SolWallet; account: Awaited<ReturnType<typeof connect>>["account"]; address: string };
+
 export default function BlinkPreview() {
   const wallets = useSolanaWallets();
-  const [action, setAction] = useState<Action | null>(null);
+  const [action, setAction] = useState<BlinkAction | null>(null);
   const [account, setAccount] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [connected, setConnected] = useState<Connected | null>(null);
+  const [busy, setBusy] = useState<{ label: string; wait: string } | null>(null);
   const [error, setError] = useState("");
+  const [signature, setSignature] = useState("");
 
   useEffect(() => {
     fetch(ACTION_API)
@@ -49,15 +42,24 @@ export default function BlinkPreview() {
   }, []);
 
   async function press(link: LinkedAction) {
-    if (!account.trim()) return setError("Connect a wallet or use the sample wallet first.");
+    const blocked = pressBlocked(link, account, connected && { address: connected.address, canSend: canSendTransactions(connected.wallet) });
+    if (blocked) return setError(blocked);
     setError("");
-    setBusy(link.label);
+    setBusy({ label: link.label, wait: link.type === "transaction" ? "Preparing the transaction…" : "Reading every swap and pricing it in rupees…" });
     try {
       const res = await fetch(link.href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: account.trim() }) });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.message ?? `Request failed (${res.status})`);
-      if (body.type === "external-link") window.location.assign(new URL(body.externalLink, window.location.origin).pathname + new URL(body.externalLink).search);
-      else if (body.links?.next?.type === "inline") setAction(body.links.next.action);
+      const body = await res.json().catch(() => ({}));
+      const step = stepFor(res.ok, res.status, body);
+      if (step.kind === "error") throw new Error(step.message);
+      if (step.kind === "navigate") return window.location.assign(step.path);
+      if (step.kind === "show") return setAction(step.action);
+      // A transaction: checked here first, then the wallet shows it and the user decides.
+      const safe = checkSignable(step.transaction, connected!.address);
+      if (!safe.ok) throw new Error(safe.reason);
+      setBusy({ label: link.label, wait: "Waiting for your wallet: check the memo there, then approve or reject." });
+      const sig = await signAndSend(connected!.wallet, connected!.account, step.transaction);
+      setSignature(sig);
+      if (step.next) setAction(step.next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -79,7 +81,10 @@ export default function BlinkPreview() {
                 label={`Connect ${w.name}`}
                 onClick={() =>
                   connect(w)
-                    .then((c) => setAccount(c.address))
+                    .then((c) => {
+                      setConnected({ wallet: w, account: c.account, address: c.address });
+                      setAccount(c.address);
+                    })
                     .catch((e) => setError(e instanceof Error ? e.message : "Could not connect."))
                 }
               />
@@ -109,12 +114,32 @@ export default function BlinkPreview() {
             {action.type !== "completed" && (
               <HStack gap={2} wrap="wrap">
                 {(action.links?.actions ?? []).map((l) => (
-                  <Button key={l.href + l.label} variant="primary" label={l.label} isLoading={busy === l.label} isDisabled={!!busy} onClick={() => void press(l)} />
+                  <Button
+                    key={l.href + l.label}
+                    variant={l.type === "transaction" ? "secondary" : "primary"}
+                    label={l.label}
+                    isLoading={busy?.label === l.label}
+                    isDisabled={!!busy}
+                    onClick={() => void press(l)}
+                  />
                 ))}
               </HStack>
             )}
+            {action.links?.actions.some((l) => l.type === "transaction") && action.type !== "completed" && (
+              <Text type="supporting" color="secondary">
+                Record on Solana is optional: your wallet signs a memo with your ITR file&apos;s fingerprint (SHA-256), for a network fee of about 0.000005 SOL.
+              </Text>
+            )}
+            {signature && action.type === "completed" && (
+              <HStack gap={4} wrap="wrap">
+                <Link href={`https://solscan.io/tx/${signature}`} isExternalLink>
+                  See the record on Solscan
+                </Link>
+                <Link href={`/verify?tx=${signature}`}>Check it on the verify page</Link>
+              </HStack>
+            )}
             {/* The action answers within about 15 seconds, with the result or a "still working" card. */}
-            {busy && <Waiting label="Reading every swap and pricing it in rupees…" />}
+            {busy && <Waiting label={busy.wait} />}
             {error && <Banner status="error" title={error} collapsible={false} />}
           </VStack>
         </Card>

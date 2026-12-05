@@ -29,18 +29,47 @@ export interface AnchorCheck {
   reason: string;
 }
 
+/** The Indian financial year (1 April to 31 March) of a dd/mm/yyyy date. */
+function fyOfDdmmyyyy(date: string): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date.trim());
+  if (!m) return null;
+  const start = Number(m[2]) >= 4 ? Number(m[3]) : Number(m[3]) - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+/** The financial years of the sales in an ITR file (its "Date of Transfer" column), sorted. None for a file with no sales. */
+export function yearsInItrCsv(csv: string): string[] {
+  const years = new Set<string>();
+  for (const line of csv.split(/\r?\n/).slice(1)) {
+    const fy = fyOfDdmmyyyy(line.split(",")[2] ?? "");
+    if (fy) years.add(fy);
+  }
+  return [...years].sort();
+}
+
 /**
- * A record made from the blink ("Record on Solana"), checked from its transaction alone: who signed it, for which year,
- * and whether `fileSha256` (the ITR file the user has) is the one it names. Null `fileSha256`: no file to compare yet.
+ * A record made with "Record on Solana", checked from its transaction alone: did it succeed, is there a VDA Ledger memo,
+ * was it signed by `opts.wallet` (when the reviewer names one), do the file's sales fall in the memo's year
+ * (`opts.fileYears`, from yearsInItrCsv), and is `fileSha256` the file it names. The first thing wrong is the reason.
+ * Null `fileSha256`: no file to compare yet.
  */
-export function checkRecord(tx: AnchorTx, fileSha256: string | null): AnchorCheck & { wallet?: string; fy?: string } {
+export function checkRecord(
+  tx: AnchorTx,
+  fileSha256: string | null,
+  opts: { wallet?: string | null; fileYears?: string[] } = {},
+): AnchorCheck & { wallet?: string; fy?: string } {
   if (!tx.ok) return { ok: false, reason: "The transaction failed on chain." };
   const parsed = tx.memo ? parseAnchorMemo(tx.memo) : null;
   if (!parsed) return { ok: false, reason: "The transaction has no VDA Ledger memo." };
-  const wallet = tx.signers[0];
-  if (fileSha256 === null) return { ok: true, wallet, fy: parsed.fy, reason: `Recorded by wallet ${wallet}. Add the ITR file to check it's the same one.` };
-  if (parsed.sha256 !== fileSha256) return { ok: false, wallet, fy: parsed.fy, reason: "The memo names a different file." };
-  return { ok: true, wallet, fy: parsed.fy, reason: `The file matches the record signed by wallet ${wallet}.` };
+  const fy = parsed.fy;
+  const expected = opts.wallet?.trim();
+  if (expected && !tx.signers.includes(expected)) return { ok: false, wallet: tx.signers[0], fy, reason: `Signed by wallet ${tx.signers[0]}, not ${expected}.` };
+  const wallet = expected || tx.signers[0];
+  const years = opts.fileYears ?? [];
+  if (years.some((y) => y !== fy)) return { ok: false, wallet, fy, reason: `The file's sales are in FY ${years.join(" and ")}, but the memo names FY ${fy}.` };
+  if (fileSha256 === null) return { ok: true, wallet, fy, reason: `Recorded by wallet ${wallet}. Add the ITR file to check it's the same one.` };
+  if (parsed.sha256 !== fileSha256) return { ok: false, wallet, fy, reason: "The memo names a different file." };
+  return { ok: true, wallet, fy, reason: `The file matches the record signed by wallet ${wallet}.` };
 }
 
 /**

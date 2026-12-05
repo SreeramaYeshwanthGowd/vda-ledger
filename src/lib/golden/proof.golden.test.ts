@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
-import { anchorMemo, checkAnchor, checkRecord, parseAnchorMemo, type AnchorTx } from "../anchor";
+import { anchorMemo, checkAnchor, checkRecord, parseAnchorMemo, yearsInItrCsv, type AnchorTx } from "../anchor";
 import { checkProof, hashesInMessage, proofMessage, sha256Hex, walletsInMessage, yearInMessage } from "../proof";
 import { buildTree } from "../tree";
 import { computeReport, type RateSeries, type Swap } from "../tax";
@@ -91,6 +91,45 @@ describe("golden: checking a record made from the blink, by its transaction (F13
     expect(checkRecord(tx, null)).toEqual({ ok: true, wallet: "W", fy: "2026-27", reason: "Recorded by wallet W. Add the ITR file to check it's the same one." });
     expect(checkRecord({ ...tx, ok: false }, ABC)).toMatchObject({ ok: false, reason: "The transaction failed on chain." });
     expect(checkRecord({ ...tx, memo: "gm" }, ABC)).toMatchObject({ ok: false, reason: "The transaction has no VDA Ledger memo." });
+  });
+
+  // /verify "Check by transaction": the reviewer may also say which wallet should have signed, and the file's own sale
+  // dates say which year it covers (Indian FY: 1 April to 31 March). Checks run in the order failed, memo, signer, year,
+  // file, so the first thing wrong is the reason given.
+  it("checks the signer the reviewer expects", () => {
+    const two = { ...tx, signers: ["W", "V"] };
+    expect(checkRecord(two, ABC, { wallet: "V" })).toEqual({ ok: true, wallet: "V", fy: "2026-27", reason: "The file matches the record signed by wallet V." });
+    expect(checkRecord(tx, ABC, { wallet: "X" })).toEqual({ ok: false, wallet: "W", fy: "2026-27", reason: "Signed by wallet W, not X." });
+    expect(checkRecord(tx, ABC, { wallet: "" })).toMatchObject({ ok: true }); // left empty: no signer check
+  });
+
+  it("checks the memo's year against the years of the file's sales", () => {
+    expect(checkRecord(tx, ABC, { fileYears: ["2026-27"] })).toMatchObject({ ok: true });
+    expect(checkRecord(tx, "c".repeat(64), { fileYears: ["2025-26"] })).toEqual({
+      ok: false,
+      wallet: "W",
+      fy: "2026-27",
+      reason: "The file's sales are in FY 2025-26, but the memo names FY 2026-27.",
+    });
+    expect(checkRecord(tx, "c".repeat(64), { fileYears: ["2025-26", "2026-27"] })).toMatchObject({
+      ok: false,
+      reason: "The file's sales are in FY 2025-26 and 2026-27, but the memo names FY 2026-27.",
+    });
+    expect(checkRecord(tx, ABC, { fileYears: [] })).toMatchObject({ ok: true }); // a file with no sales names no year
+    // The signer is checked before the year.
+    expect(checkRecord(tx, ABC, { wallet: "X", fileYears: ["2025-26"] })).toMatchObject({ reason: "Signed by wallet W, not X." });
+  });
+
+  it("reads the years from the ITR file's Date of Transfer column (dd/mm/yyyy)", () => {
+    const head =
+      '"Sl. No.","Date of Acquisition","Date of Transfer","Head under which income to be taxed (Business Income/Capital Gain)","Cost of Acquisition","Consideration Received","Income from transfer of VDA (enter nil in case of loss)"';
+    expect(yearsInItrCsv([head, "1,,01/05/2026,Capital Gain,0,8000,8000", "2,01/05/2026,01/06/2026,Capital Gain,8000,20000,12000", ",,,,,Total,20000"].join("\n"))).toEqual(["2026-27"]);
+    // 1 April opens a year, 31 March closes one.
+    expect(yearsInItrCsv([head, "1,01/04/2025,31/03/2026,Capital Gain,1,2,1", ",,,,,Total,1"].join("\n"))).toEqual(["2025-26"]);
+    expect(yearsInItrCsv([head, "1,,01/04/2026,Business Income,0,5,5", ",,,,,Total,5"].join("\r\n"))).toEqual(["2026-27"]);
+    expect(yearsInItrCsv([head, "1,,15/04/2026,Capital Gain,0,5,5", "2,,15/03/2026,Capital Gain,0,5,5", ",,,,,Total,10"].join("\n"))).toEqual(["2025-26", "2026-27"]);
+    expect(yearsInItrCsv([head, ",,,,,Total,0"].join("\n"))).toEqual([]);
+    expect(yearsInItrCsv("not a csv")).toEqual([]);
   });
 });
 
