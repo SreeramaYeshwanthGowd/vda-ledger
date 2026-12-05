@@ -15,7 +15,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx tsc --noEmit
+      # next typegen writes .next/types (LayoutProps, PageProps), which tsconfig includes; next build would make them later.
+      - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: npm run build
