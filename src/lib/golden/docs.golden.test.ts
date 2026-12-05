@@ -60,6 +60,21 @@ describe("golden: docs match the code (F3)", () => {
     expect(read(".nvmrc").trim()).toBe("24");
   });
 
+  it("R1-10: the demo script has at most 7 scenes, the number in the first spoken line, the URL and a call to action in the last", () => {
+    const script = read("docs/demo-script.md");
+    const scenes = script.match(/^## \d+\./gm) ?? [];
+    expect(scenes.length).toBeGreaterThanOrEqual(5);
+    expect(scenes.length).toBeLessThanOrEqual(7);
+    const says = [...script.matchAll(/^\*\*Say:\*\* "(.+)"$/gm)].map((m) => m[1]);
+    expect(says).toHaveLength(scenes.length);
+    expect(says[0]).toContain("lost over thirty-three lakh");
+    expect(says[0]).toContain("five and a half lakh");
+    expect(says.at(-1)).toContain("vda-ledger.vercel.app");
+    expect(says.at(-1)).toMatch(/\bTry it\b/);
+    expect(script).not.toMatch(/usage page/i);
+    expect(script).not.toMatch(/\bfree\b/i);
+  });
+
   it("answers 'why not KoinX?' and says sales on an exchange aren't covered", () => {
     expect(readme).toMatch(/KoinX/);
     expect(readme).toMatch(/to an exchange/);
