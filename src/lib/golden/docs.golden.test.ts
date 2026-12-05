@@ -44,7 +44,10 @@ describe("golden: docs match the code (F3)", () => {
     expect(readme.match(/Data provided by Coingecko/g) ?? []).toHaveLength(0);
     expect(readme.match(/lowest market price/g) ?? []).toHaveLength(0);
     expect(readme).toContain("Powered by Coingecko API");
-    expect(readme).toContain("lowest daily close");
+    // R1-13: the fallback uses each candle's low, so the README says so and no longer says "close".
+    expect(readme).not.toContain("lowest daily close");
+    expect(readme).toContain("*lowest price*");
+    expect(readme).toMatch(/daily candles' lows/);
     expect(readme).toMatch(/USDC's rupee price, daily/);
     expect(readme).toMatch(/symbols, logos, pool reserves/);
   });

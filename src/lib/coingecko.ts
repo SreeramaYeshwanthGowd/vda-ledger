@@ -215,7 +215,20 @@ export async function coinInrSeries(coinId: string, from: Date, to: Date): Promi
  * Daily USD closes of a Solana token between two dates (up to 1,000 days), from its onchain candles.
  * Empty if the token has no market; throws if the lookup itself failed, so the caller can say so.
  */
-export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise<RateSeries> {
+export function tokenUsdDaily(mint: string, from: Date, to: Date): Promise<RateSeries> {
+  return dailyCandles(mint, from, to, 4);
+}
+
+/**
+ * Daily USD lows of a Solana token (each candle's l), from the same request as tokenUsdDaily (cached, so no extra call):
+ * the lowest price each day, what a cautious estimate with nothing else to go on uses (R1-13).
+ */
+export function tokenUsdDailyLows(mint: string, from: Date, to: Date): Promise<RateSeries> {
+  return dailyCandles(mint, from, to, 3);
+}
+
+/** One field of the daily candles [ts, o, h, l, c, v]: 4 for the close, 3 for the low. */
+async function dailyCandles(mint: string, from: Date, to: Date, field: 3 | 4): Promise<RateSeries> {
   const before = hourCeil(to) + 86_400;
   const days = Math.min(1000, Math.ceil((before * 1000 - from.getTime()) / DAY_MS) + 1);
   try {
@@ -224,7 +237,7 @@ export async function tokenUsdDaily(mint: string, from: Date, to: Date): Promise
       6 * 3600 * 1000,
     );
     return (res.data?.attributes?.ohlcv_list ?? [])
-      .map(([ts, , , , close]) => [ts * 1000, close] as [number, number])
+      .map((c) => [c[0] * 1000, c[field]] as [number, number])
       .filter(([, p]) => p > 0)
       .sort((a, b) => a[0] - b[0]);
   } catch (e) {

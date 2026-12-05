@@ -300,8 +300,21 @@ export interface ExternalLot {
 export interface Estimates {
   lots: ExternalLot[];
   series: Record<string, RateSeries>;
+  /**
+   * Daily INR lows (each onchain candle's low) for the remainder's cost (R1-13). Listed coins (SOL, USDC, USDT) have
+   * none, as their series is one daily price, so `series` is used for them.
+   */
+  lows?: Record<string, RateSeries>;
   /** ISO timestamp of the wallet's first known activity */
   firstActivity: string;
+}
+
+/** The series the remainder's cost comes from: the daily lows where the candles give them, else the daily prices. */
+function remainderSeries(estimates: Estimates | undefined, mint: string): { series: RateSeries; lows: boolean } | null {
+  const lows = estimates?.lows?.[mint];
+  if (lows?.length) return { series: lows, lows: true };
+  const series = estimates?.series[mint];
+  return series?.length ? { series, lows: false } : null;
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
@@ -325,9 +338,9 @@ function lowestBetween(series: RateSeries, from: number, to: number): [number, n
 export function untracedCostAt(mint: string, manualCosts: ManualCost[], estimates: Estimates | undefined, atMs: number): number | null {
   const m = manualCosts.find((c) => c.mint === mint);
   if (m) return m.inrPerToken;
-  const series = estimates?.series[mint];
-  if (!estimates || !series?.length) return null;
-  const low = lowestBetween(series, Math.min(Date.parse(estimates.firstActivity), atMs), atMs);
+  const r = remainderSeries(estimates, mint);
+  if (!estimates || !r) return null;
+  const low = lowestBetween(r.series, Math.min(Date.parse(estimates.firstActivity), atMs), atMs);
   return low ? low[1] : null;
 }
 
@@ -401,8 +414,8 @@ export function computeReport(
     }
     if (remaining > EPS * Math.max(1, s.sold.amount)) {
       const m = manual.get(s.sold.mint);
-      const series = estimates?.series[s.sold.mint];
-      const low = !m && series?.length ? lowestBetween(series, Math.min(firstActivityMs, t.getTime()), t.getTime()) : null;
+      const r = m ? null : remainderSeries(estimates, s.sold.mint);
+      const low = r ? lowestBetween(r.series, Math.min(firstActivityMs, t.getTime()), t.getTime()) : null;
       if (m) {
         pieces.push({
           amount: remaining,
@@ -412,14 +425,16 @@ export function computeReport(
           source: m.kind === "estimate" ? "estimate" : "manual",
           note: m.note,
         });
-      } else if (low) {
+      } else if (low && r) {
         const day = istDate(new Date(low[0]).toISOString());
         pieces.push({
           amount: remaining,
           cost: Math.round(remaining * low[1]),
           acquiredOn: day,
           source: "estimate",
-          note: `lowest daily close between the wallet's first activity and this sale (${day}), the most cautious daily price in the history we can see`,
+          note: r.lows
+            ? `lowest price between the wallet's first activity and this sale (the low of ${day}), the most cautious price in the history we can see`
+            : `lowest daily price between the wallet's first activity and this sale (${day}), the most cautious daily price in the history we can see`,
         });
       } else {
         pieces.push({ amount: remaining, cost: 0, acquiredOn: null, source: "unknown" });

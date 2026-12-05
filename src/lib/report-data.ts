@@ -1,5 +1,5 @@
 import "server-only";
-import { coinInrSeries, pool, tokenInfo, tokenUsdDaily, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
+import { coinInrSeries, pool, tokenInfo, tokenUsdDaily, tokenUsdDailyLows, tokenUsdNow, usdInrRates, walletTrades, walletTransfersIn, type WalletTransfer } from "./coingecko";
 import type { HoldingsData } from "./holdings";
 import { walletBalances } from "./solana-rpc";
 import { suspectTxs, toSwaps, USDC, USDT, WSOL } from "./normalize";
@@ -132,6 +132,8 @@ export interface EstimateData {
   lots: { mint: string; time: string; amount: number; inrPerToken: number; txHash: string }[];
   /** daily INR prices per token, for the safe fallback in tax.ts */
   series: Record<string, RateSeries>;
+  /** daily INR lows (candle lows) for onchain tokens: the fallback's cost when present (R1-13) */
+  lows: Record<string, RateSeries>;
   /** earliest of the first swap and the first incoming transfer */
   firstActivity: string;
   /** tokens whose prices couldn't be loaded this time; they count as free until a retry */
@@ -163,16 +165,19 @@ export async function loadEstimates(
   // the transfers load (neither needs the other), a few at a time: 40 at once trips the rate limit,
   // and a token that silently fails counts as at ₹0 cost.
   const series: Record<string, RateSeries> = {};
+  const lows: Record<string, RateSeries> = {};
   let failedMints = 0;
+  const inr = (usd: RateSeries) => usd.map(([t, p]) => [t, p * rateAt(usdInr, t)] as [number, number]);
   const [arrivals] = await Promise.all([
     transfers,
     pool(mints, 6, async (mint) => {
       try {
         const coinId = LISTED[mint];
-        const s = coinId
-          ? await coinInrSeries(coinId, from, to)
-          : (await dailySeries(mint, from, to)).map(([t, usd]) => [t, usd * rateAt(usdInr, t)] as [number, number]);
+        const s = coinId ? await coinInrSeries(coinId, from, to) : inr(await dailySeries(mint, from, to));
         if (s.length) series[mint] = s;
+        // The same candles' lows (same request, cached): what the fallback cost uses (R1-13).
+        const l = coinId ? [] : inr(await tokenUsdDailyLows(mint, from, to));
+        if (l.length) lows[mint] = l;
       } catch (e) {
         failedMints++;
         console.warn(`price series failed for ${mint}:`, e instanceof Error ? e.message : e);
@@ -197,7 +202,7 @@ export async function loadEstimates(
     lots.push({ mint: a.token_address, time: a.block_timestamp, amount, inrPerToken: rateAt(s, ms), txHash: a.tx_hash });
   }
 
-  return { lots, series, firstActivity: new Date(firstMs).toISOString(), failedMints };
+  return { lots, series, lows, firstActivity: new Date(firstMs).toISOString(), failedMints };
 }
 
 /** The raw daily series an estimate needs for a token: INR for listed coins, USD candles for the rest. */
@@ -248,6 +253,6 @@ export async function buildReport(
   }
   const est = await loadEstimates(wallets, input.mints, new Date(data.from), new Date(data.to), new Date(input.first), early.transfers);
   timing(`, estimates for ${input.mints.length} tokens ${Date.now() - t1} ms`);
-  const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, firstActivity: est.firstActivity };
+  const estimates: Estimates = { lots: withoutSwapTransfers(est.lots, data.swaps), series: est.series, lows: est.lows, firstActivity: est.firstActivity };
   return { data, report: computeReport(data.swaps, data.rates, data.fy, [], estimates), estimated: true, failedMints: est.failedMints };
 }

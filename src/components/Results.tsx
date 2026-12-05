@@ -567,7 +567,7 @@ export default function Results({
                   {[
                     "These came into the wallet without a swap we can see: bought on an exchange and sent here, or held before the history starts.",
                     estimatedCount > 0
-                      ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest daily close since your first activity: an estimate, so if you paid less, your real tax is higher."
+                      ? "Where we could, each one is priced at the market on the day it arrived, or at the lowest price since your first activity: an estimate, so if you paid less, your real tax is higher."
                       : "",
                     stillUnknown > 0 ? "Counting a token at ₹0 cost makes your tax higher." : "",
                     "Type the total you paid for the tokens sold (or switch to Per token) and press Apply (or Enter): everything updates.",

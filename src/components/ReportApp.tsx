@@ -252,7 +252,7 @@ export default function ReportApp() {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
       const lots = withoutSwapTransfers(body.lots as (Estimates["lots"][number] & { txHash: string })[], d.swaps);
-      setEstimates({ lots, series: body.series, firstActivity: body.firstActivity });
+      setEstimates({ lots, series: body.series, lows: body.lows, firstActivity: body.firstActivity });
       const failed = Number(body.failedMints) || 0;
       if (failed > 0)
         setData((cur) =>
