@@ -90,6 +90,17 @@ async function homeChecks(page, scheme) {
       return el ? !!el.closest(".astryx-badge") : null;
     });
     check("R8", "audience line is not a pill", pill === false, `inBadge=${pill}`);
+    // The points line: if it wraps, its last line is not a lone word (last line at least a quarter of the first).
+    const lines = await page.evaluate(() => {
+      const el = [...document.querySelectorAll("*")].find((e) => e.childElementCount === 0 && e.textContent.trim().startsWith("Flat 30% tax, plus 4% cess ·"));
+      if (!el) return null;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rows = new Map();
+      for (const r of range.getClientRects()) rows.set(Math.round(r.top), (rows.get(Math.round(r.top)) ?? 0) + r.width);
+      return [...rows.values()].map(Math.round);
+    });
+    check("R8", "points line has no orphan last word", !!lines && (lines.length === 1 || lines.at(-1) >= lines[0] / 4), JSON.stringify(lines));
   }
 }
 

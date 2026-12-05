@@ -346,7 +346,7 @@ export default function ReportApp() {
           <Text type="large" weight="normal" color="secondary" textWrap="pretty" className="sm:hidden">
             In India every swap is a sale, even token to token, and the profit is taxed. Paste a wallet address, or try a sample below.
           </Text>
-          <Text type="supporting" color="secondary" className="max-sm:hidden">
+          <Text type="supporting" color="secondary" textWrap="balance" className="max-sm:hidden">
             Flat 30% tax, plus 4% cess · Oldest coins sold first · File ready for your return · Proof the wallet is yours
           </Text>
           {/* On a two-column screen the open-in-wallet QR sits under the hero, so the form card is no taller than this
