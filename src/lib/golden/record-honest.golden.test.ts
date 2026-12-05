@@ -99,9 +99,12 @@ describe("golden R1-1: the record names the file the card was worked out from", 
     // (kept by the previous test's press for W1)
     const res = await record.POST(req(`/api/actions/tax/record?fy=${FY}&asof=${T_Q}`, { account: W1 }, "192.0.2.104"));
     expect(res.status).toBe(200);
-    const tx = Transaction.from(Buffer.from((await res.json()).transaction, "base64"));
+    const body = await res.json();
+    const tx = Transaction.from(Buffer.from(body.transaction, "base64"));
     expect(Buffer.from(tx.instructions[0].data).toString("utf8")).toBe(`vda-ledger:v1:fy=${FY}:sha256=${await sha256Hex(CSV)}`);
     expect(buildReport).not.toHaveBeenCalled();
+    // R1-2: the callback carries the same as-of time, so the completed card can link the exact file.
+    expect(body.links.next).toEqual({ type: "post", href: `/api/actions/tax/recorded?fy=${FY}&asof=${T_Q}` });
   });
 
   it("a record for another as-of time rebuilds the report frozen at that time, never the newer kept one", async () => {

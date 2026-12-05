@@ -1,6 +1,6 @@
 import { Buffer } from "buffer";
 import type { NextRequest } from "next/server";
-import { actionError, actionJson, cardUrl, preflight, type Action } from "@/lib/actions";
+import { actionError, actionJson, preflight } from "@/lib/actions";
 import { anchorMemo } from "@/lib/anchor";
 import { BUDGET_MS, complete, press, type CardSummary } from "@/lib/blink";
 import { count } from "@/lib/format";
@@ -22,8 +22,7 @@ const runs = new Map<string, Promise<CardSummary>>();
  * it and the user decides; the server never signs or sends anything. /verify checks the record against the file.
  */
 export async function POST(req: NextRequest) {
-  const origin = req.nextUrl.origin;
-  const fy = req.nextUrl.searchParams.get("fy") ?? "";
+  const fy =req.nextUrl.searchParams.get("fy") ?? "";
   const badFy = fyError(fy);
   if (badFy) return actionError(badFy);
   let account = "";
@@ -50,18 +49,13 @@ export async function POST(req: NextRequest) {
     if (!summary.csvSha256) return actionError("Press Check again first, then Record on Solana.");
     const { value } = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
     const transaction = Buffer.from(buildMemoTx(account, anchorMemo(fy, summary.csvSha256), value.blockhash, value.lastValidBlockHeight)).toString("base64");
-    const done: Action = {
-      type: "completed",
-      icon: await cardUrl(origin),
-      title: "Recorded on Solana",
-      description: `Your wallet signed a memo with the fingerprint (SHA-256) of your FY ${fy} ITR file. Anyone can check it: open the full report, download the ITR file, and drop it with this transaction on vda-ledger.vercel.app/verify.`,
-      label: "Recorded",
-    };
+    // Once the wallet has sent it, the client POSTs { account, signature } here: "Recorded" only once Solana has it.
+    const callback = `/api/actions/tax/recorded?${new URLSearchParams({ fy, ...(summary.asOf ? { asof: summary.asOf } : {}) })}`;
     return actionJson({
       type: "transaction",
       transaction,
       message: `Records the fingerprint of your FY ${fy} ITR file on Solana, signed by your wallet. Network fee about 0.000005 SOL; no other funds move.`,
-      links: { next: { type: "inline", action: done } },
+      links: { next: { type: "post", href: callback } },
     });
   } catch (e) {
     console.error(e);

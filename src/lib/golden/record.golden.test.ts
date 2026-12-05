@@ -62,8 +62,9 @@ describe("golden: Record on Solana from the blink (F13)", () => {
     expect(tx.instructions).toHaveLength(1);
     expect(tx.instructions[0].programId.toBase58()).toBe(MEMO);
     expect(Buffer.from(tx.instructions[0].data).toString("utf8")).toBe(`vda-ledger:v1:fy=2026-27:sha256=${await sha256Hex(CSV)}`);
-    // After signing, the client shows a finished card.
-    expect(body.links.next).toMatchObject({ type: "inline", action: { type: "completed", title: "Recorded on Solana" } });
+    // R1-2: after sending, the client POSTs { account, signature } to the callback, which reads the transaction back
+    // before it says "Recorded" (recorded.golden.test.ts). No inline "Recorded" card before Solana has it.
+    expect(body.links.next).toEqual({ type: "post", href: "/api/actions/tax/recorded?fy=2026-27" });
   });
 
   it("refuses with a message (and the Actions headers) when it can't build one", async () => {

@@ -14,8 +14,10 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { checkProof, hashesInMessage, sha256Hex, yearInMessage, type Proof } from "@/lib/proof";
 import { checkAnchor, checkRecord, yearsInItrCsv, type AnchorTx } from "@/lib/anchor";
+import { readTxConfirmed } from "@/lib/tx-wait";
 
-type Result = { ok: boolean; title?: string; lines: string[]; tx?: string; memo?: string };
+// `tone`: neither verified nor failed (still confirming, or not found yet), so not shown in red.
+type Result = { ok: boolean; tone?: "info" | "warning"; title?: string; lines: string[]; tx?: string; memo?: string };
 type Mode = "proof" | "tx";
 
 const when = (blockTime: number | null) =>
@@ -77,11 +79,28 @@ export default function VerifyForm() {
   async function checkTx(signature = sig, wallet = signer, csv = csvFile) {
     setChecking(true);
     try {
-      const res = await fetch(`/api/solana?op=tx&sig=${encodeURIComponent(signature.trim())}`);
-      const tx = await res.json();
-      if (!res.ok) return setResult({ ok: false, title: "Not verified", lines: [String(tx.error ?? "The transaction could not be read.")] });
+      // A just-sent record can take a few seconds to confirm: a "not found" is read again for up to 20 s (R1-3).
+      const read = await readTxConfirmed(
+        async () => {
+          const res = await fetch(`/api/solana?op=tx&sig=${encodeURIComponent(signature.trim())}`);
+          return { status: res.status, body: await res.json().catch(() => ({})) };
+        },
+        {
+          onPending: () =>
+            setResult({ ok: false, tone: "info", title: "Sent, confirming…", lines: ["Solana doesn't have this transaction yet. Checking again for up to 20 seconds."] }),
+        },
+      );
+      const tx = read.body as AnchorTx & { error?: string };
+      if (read.status === 404)
+        return setResult({
+          ok: false,
+          tone: "warning",
+          title: "Not confirmed yet",
+          lines: ["Solana still doesn't have this transaction. If it was just sent, press Check in a minute; if it never confirms, nothing was recorded."],
+        });
+      if (read.status !== 200) return setResult({ ok: false, title: "Not verified", lines: [String(tx.error ?? "The transaction could not be read.")] });
       const text = csv ? await csv.text() : null;
-      const check = checkRecord(tx as AnchorTx, text === null ? null : await sha256Hex(text), { wallet, fileYears: text === null ? [] : yearsInItrCsv(text) });
+      const check = checkRecord(tx, text === null ? null : await sha256Hex(text), { wallet, fileYears: text === null ? [] : yearsInItrCsv(text) });
       const lines = [check.reason];
       if (check.fy) lines.push(`The memo names FY ${check.fy}, recorded on Solana on ${when(tx.blockTime)}.`);
       setResult({
@@ -259,7 +278,7 @@ export default function VerifyForm() {
         )}
         {result && (
           <Banner
-            status={result.ok ? "success" : "error"}
+            status={result.tone ?? (result.ok ? "success" : "error")}
             title={result.title ?? (result.ok ? "Verified" : "Not verified")}
             description={result.lines.join(" ")}
             collapsible={false}

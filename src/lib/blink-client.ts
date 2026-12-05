@@ -32,7 +32,9 @@ export function pressBlocked(link: LinkedAction, account: string, connected: { a
 
 export type Step =
   | { kind: "navigate"; path: string }
-  | { kind: "sign"; transaction: Uint8Array; message: string | null; next: BlinkAction | null }
+  // `next`: a card to show once sent (links.next inline); `callback`: where to POST { account, signature } once sent
+  // (links.next post), whose answer is the next card.
+  | { kind: "sign"; transaction: Uint8Array; message: string | null; next: BlinkAction | null; callback?: string }
   | { kind: "show"; action: BlinkAction }
   | { kind: "error"; message: string };
 
@@ -41,24 +43,42 @@ interface Answer {
   message?: string;
   externalLink?: string;
   transaction?: string;
-  links?: { next?: { type?: string; action?: BlinkAction } };
+  title?: string;
+  links?: { next?: { type?: string; action?: BlinkAction; href?: string } };
 }
+
+const CANT_SHOW = "The action sent an answer this page can't show.";
 
 /** What to do with the action's answer to a press. */
 export function stepFor(ok: boolean, status: number, json: unknown): Step {
   const body = (json ?? {}) as Answer;
   if (!ok) return { kind: "error", message: body.message ?? `Request failed (${status})` };
   const inline = body.links?.next?.type === "inline" && body.links.next.action ? body.links.next.action : null;
+  const callback = body.links?.next?.type === "post" && body.links.next.href ? body.links.next.href : null;
   if (body.type === "external-link" && body.externalLink) {
     const url = new URL(body.externalLink);
     return { kind: "navigate", path: url.pathname + url.search };
   }
   if (body.type === "transaction") {
     if (!body.transaction) return { kind: "error", message: "The action didn't send a transaction to sign." };
-    return { kind: "sign", transaction: new Uint8Array(Buffer.from(body.transaction, "base64")), message: body.message ?? null, next: inline };
+    return {
+      kind: "sign",
+      transaction: new Uint8Array(Buffer.from(body.transaction, "base64")),
+      message: body.message ?? null,
+      next: inline,
+      ...(callback ? { callback } : {}),
+    };
   }
   if (inline) return { kind: "show", action: inline };
-  return { kind: "error", message: "The action sent an answer this page can't show." };
+  return { kind: "error", message: CANT_SHOW };
+}
+
+/** What to do with a links.next callback's answer: per the spec, the next card itself (an action or completed). */
+export function nextFor(ok: boolean, status: number, json: unknown): Step {
+  const body = (json ?? {}) as Answer & BlinkAction;
+  if (!ok) return { kind: "error", message: body.message ?? `Request failed (${status})` };
+  if ((body.type === "action" || body.type === "completed") && body.title) return { kind: "show", action: body };
+  return { kind: "error", message: CANT_SHOW };
 }
 
 const RECORD_MEMO = /^vda-ledger:v1:fy=\d{4}-\d{2}:sha256=[0-9a-f]{64}$/;

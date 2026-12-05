@@ -12,7 +12,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Link } from "@astryxdesign/core/Link";
 import { shortAddr } from "@/lib/format";
-import { checkSignable, pressBlocked, stepFor, type BlinkAction, type LinkedAction } from "@/lib/blink-client";
+import { checkSignable, nextFor, pressBlocked, stepFor, type BlinkAction, type LinkedAction } from "@/lib/blink-client";
 import { canSendTransactions, connect, signAndSend, useSolanaWallets, type SolWallet } from "@/lib/wallet";
 import Waiting from "./Waiting";
 
@@ -45,7 +45,15 @@ export default function BlinkPreview() {
     const blocked = pressBlocked(link, account, connected && { address: connected.address, canSend: canSendTransactions(connected.wallet) });
     if (blocked) return setError(blocked);
     setError("");
-    setBusy({ label: link.label, wait: link.type === "transaction" ? "Preparing the transaction…" : "Reading every swap and pricing it in rupees…" });
+    setBusy({
+      label: link.label,
+      wait:
+        link.type === "transaction"
+          ? "Preparing the transaction…"
+          : link.href.includes("/recorded")
+            ? "Asking Solana for the transaction…"
+            : "Reading every swap and pricing it in rupees…",
+    });
     try {
       const res = await fetch(link.href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: account.trim() }) });
       const body = await res.json().catch(() => ({}));
@@ -59,7 +67,14 @@ export default function BlinkPreview() {
       setBusy({ label: link.label, wait: "Waiting for your wallet: check the memo there, then approve or reject." });
       const sig = await signAndSend(connected!.wallet, connected!.account, step.transaction);
       setSignature(sig);
-      if (step.next) setAction(step.next);
+      if (step.callback) {
+        // The action reads the transaction back from Solana before it says "Recorded" (links.next of type post).
+        setBusy({ label: link.label, wait: "Sent. Waiting for Solana to confirm it…" });
+        const r = await fetch(step.callback, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account: account.trim(), signature: sig }) });
+        const next = nextFor(r.ok, r.status, await r.json().catch(() => ({})));
+        if (next.kind === "error") throw new Error(next.message);
+        if (next.kind === "show") setAction(next.action);
+      } else if (step.next) setAction(step.next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -130,7 +145,8 @@ export default function BlinkPreview() {
                 Record on Solana is optional: your wallet signs a memo with your ITR file&apos;s fingerprint (SHA-256), for a network fee of about 0.000005 SOL.
               </Text>
             )}
-            {signature && action.type === "completed" && (
+            {/* After signing: on the completed card, and on "waiting to confirm" too, so the transaction can be followed. */}
+            {signature && (action.type === "completed" || action.title.startsWith("Sent")) && (
               <HStack gap={4} wrap="wrap">
                 <Link href={`https://solscan.io/tx/${signature}`} isExternalLink>
                   See the record on Solscan
