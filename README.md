@@ -1,5 +1,7 @@
 # VDA Ledger
 
+**Demo video (2:57):** [youtu.be/WLoSezkii3Y](https://youtu.be/WLoSezkii3Y)
+
 Crypto tax for Indian Solana users. Paste a wallet (or connect one), pick a financial year, and it tells you roughly what you owe and gives you the Schedule VDA lines for your ITR.
 
 **Live:** https://vda-ledger.vercel.app. No wallet needed; try one of the sample buttons. Or send a wallet address to [@vdaledger_bot](https://t.me/vdaledger_bot) on Telegram.
@@ -275,4 +277,4 @@ npm start       # http://localhost:3000
 node --env-file=.env.local scripts/check-against-chain.mjs   # Coingecko's amounts vs. Solana, 50 random swaps
 ```
 
-A rough script for the demo video is in [docs/demo-script.md](docs/demo-script.md).
+Demo video (2:57): [youtu.be/WLoSezkii3Y](https://youtu.be/WLoSezkii3Y). Its script is in [docs/demo-script.md](docs/demo-script.md).
